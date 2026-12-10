@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 import time
 from datetime import datetime
@@ -70,7 +71,7 @@ def load_messages(folder: Path) -> list[ChatMessage]:
 
 
 def write_summary(folder: Path, channel: str, messages: list[ChatMessage], use_ai: bool) -> Path:
-    text = format_stats(channel, compute_stats(messages))
+    text = format_stats(channel, compute_stats(messages, channel=channel))
     if use_ai and messages:
         print("Asking Claude to summarize the chat...")
         try:
@@ -106,10 +107,22 @@ def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> lis
     deadline = time.monotonic() + minutes * 60 if minutes else None
     print(f"Watching #{channel}. Saving to {folder}")
     print("Press Ctrl+C to stop and summarize." + (f" Stopping after {minutes:g} min." if minutes else ""))
+    # Ctrl+C only sets a flag that the loop checks at least once a second. On Windows, letting
+    # it raise KeyboardInterrupt inside the chat loop can end the program before the summary
+    # is written.
+    stop = False
+
+    def request_stop(signum, frame):
+        nonlocal stop
+        stop = True
+
+    previous_handler = signal.signal(signal.SIGINT, request_stop)
     with (folder / "chat.jsonl").open("a", encoding="utf-8") as jsonl, \
          (folder / "chat.txt").open("a", encoding="utf-8") as txt:
         try:
             for msg in read_chat(channel):
+                if stop:
+                    break
                 if msg is not None:
                     messages.append(msg)
                     jsonl.write(json.dumps(msg.to_dict(), ensure_ascii=False) + "\n")
@@ -124,6 +137,8 @@ def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> lis
             pass
         except (OSError, ConnectionError) as e:
             print(f"Lost connection to Twitch chat: {e}", file=sys.stderr)
+        finally:
+            signal.signal(signal.SIGINT, previous_handler)
     print(f"\nStopped. Captured {len(messages)} messages.")
     return messages
 

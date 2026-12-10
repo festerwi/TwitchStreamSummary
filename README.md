@@ -7,6 +7,13 @@ main ideas chat talked about.
 - Each session is saved in its own timestamped folder.
 - Past broadcasts: import chat downloaded with TwitchDownloader or chat-downloader.
 - The summary skips one-word messages (emotes, "lol", "W"…) except **yes**, **no** and **maybe**.
+- The summary also skips chat bots (Nightbot, StreamElements, Fossabot and other known bots, plus
+  any account whose name ends in "bot"), the channel's own account (streamers' accounts mostly
+  post command and bot output), and repeated automated messages: when one account posts
+  the same message pattern 3 or more times, ignoring @names and numbers (for example a channel's
+  "@viewer has their raid pants on!"). The saved chat files still keep every message.
+- Each summary includes the overall sentiment of chat, for the whole stream and its start,
+  middle and end.
 - The written summary of main ideas comes from Claude. Without Claude credentials you still get
   the statistics (message counts, top chatters, most used words, busiest minute).
 

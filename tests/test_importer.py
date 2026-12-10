@@ -78,7 +78,7 @@ def test_import_saves_under_channel_and_broadcast_time(tmp_path):
     expected = datetime(2026, 12, 9, 2, 0, tzinfo=timezone.utc).astimezone().strftime("%Y-%m-%d_%H-%M-%S")
     assert folder.name == expected
     assert len((folder / "chat.jsonl").read_text(encoding="utf-8").splitlines()) == 2
-    assert "Messages:** 2 (1 used" in (folder / "summary.md").read_text(encoding="utf-8")
+    assert "Messages:** 2, 1 used for the summary" in (folder / "summary.md").read_text(encoding="utf-8")
 
     # Importing the same file again replaces that session instead of failing.
     assert cli.main(["--import", str(write(tmp_path, TWITCHDOWNLOADER)), "--out", str(out), "--no-ai"]) == 0

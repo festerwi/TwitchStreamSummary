@@ -18,12 +18,45 @@ STOPWORDS = set(
 
 KEEP_ONE_WORD = {"yes", "no", "maybe"}
 
+# Rough word lists for the built-in sentiment estimate, including common Twitch slang and emotes.
+POSITIVE = set(
+    """love loved loving liked awesome amazing great good nice best better cool fun funny
+    hilarious haha hahaha lol lmao lul kekw omegalul pog pogchamp poggers pogu hype hyped
+    yay congrats congratulations gg ggs wp clutch insane goated based win won winning
+    beautiful cute happy glad thanks thank ty welcome excited enjoy enjoyed enjoying perfect
+    wholesome incredible legend legendary sick fire lets letsgo exciting proud sweet <3 catjam
+    peepoclap ez helpful smart talented brilliant wow""".split()
+)
+NEGATIVE = set(
+    """hate hated hating bad worse worst awful terrible horrible trash garbage boring bored cringe
+    sad cry crying unfortunately annoying annoyed angry mad wtf ugh rip sucks suck sucked stupid
+    dumb lame lag lagging laggy broken bug buggy fail failed failing lose lost losing scam toxic
+    notlikethis biblethump residentsleeper sadge pepehands monkas weirdchamp ugly gross
+    disappointed disappointing hurt pain tired struggling problem problems wrong""".split()
+)
+NEGATORS = {"not", "no", "never", "dont", "don't", "isnt", "isn't", "wasnt", "wasn't", "aint", "ain't"}
+
+# Chat bots seen on many channels. Accounts whose name ends in "bot" are treated as bots too.
+KNOWN_BOTS = set(
+    """nightbot streamelements streamlabs fossabot moobot wizebot botrix sery_bot soundalerts
+    kofistreambot pokemoncommunitygame streamstickers blerp own3d tangiabot frostytoolsdotcom
+    lumiastream deepbot coebot phantombot ankhbot mixitupbot botisimo commanderroot
+    creatisbot pretzelrocks songlistbot""".split()
+)
+# A user posting the same message pattern this many times (ignoring @names and numbers) is
+# treated as automated, e.g. a channel's "@viewer has ate their daily taco! You've ate 83 tacos".
+REPEAT_LIMIT = 3
+
 SYSTEM_PROMPT = """You summarize Twitch chat logs for someone who wasn't watching.
+Chat bots, the channel's own account and repeated automated messages have already been removed.
 One-word messages have already been removed, except "yes", "no" and "maybe", which are kept
 because they show how chat answered a question.
 Write in Markdown with these sections:
 ## Main ideas - the main ideas and topics chat talked about, as bullets in rough time order.
 Each bullet names the idea and says briefly what chat thought or said about it.
+## Overall sentiment - one label for the whole stream (Very positive, Positive, Mixed, Neutral,
+Negative or Very negative), then two or three sentences on why and on how the mood changed from
+the start to the end. Read Twitch slang, emotes and sarcasm the way chat means them.
 ## Overview - two or three sentences on what chat was like overall.
 ## Notable moments - spikes of activity, questions chat voted yes/no on, jokes that took off,
 with approximate times.
@@ -45,23 +78,106 @@ def filter_messages(messages: list[ChatMessage]) -> list[ChatMessage]:
     return [m for m in messages if is_meaningful(m.text)]
 
 
-def compute_stats(messages: list[ChatMessage], top: int = 10) -> dict:
+def is_bot_account(user: str) -> bool:
+    name = user.lower()
+    return name in KNOWN_BOTS or name.endswith("bot")
+
+
+def message_pattern(text: str) -> str:
+    """The message with @names and numbers blanked out, so templated messages match."""
+    text = re.sub(r"@\w+", "@", text.lower())
+    text = re.sub(r"\d+", "#", text)
+    return " ".join(text.split())
+
+
+def split_bots(
+    messages: list[ChatMessage], channel: str | None = None
+) -> tuple[list[ChatMessage], list[ChatMessage]]:
+    """Split messages into (people, bots). Bots are known bot accounts, the channel's own
+    account (streamers' accounts mostly post command and bot output), and any user's messages
+    that repeat the same pattern REPEAT_LIMIT or more times."""
+    channel = (channel or "").lower()
+    patterns = Counter((m.user.lower(), message_pattern(m.text)) for m in messages)
+    people, bots = [], []
+    for m in messages:
+        automated = patterns[(m.user.lower(), message_pattern(m.text))] >= REPEAT_LIMIT
+        own_account = bool(channel) and m.user.lower() == channel
+        (bots if automated or own_account or is_bot_account(m.user) else people).append(m)
+    return people, bots
+
+
+def summary_messages(messages: list[ChatMessage], channel: str | None = None) -> list[ChatMessage]:
+    """The messages the summary is based on: no bots, no one-word replies except yes/no/maybe."""
+    return filter_messages(split_bots(messages, channel)[0])
+
+
+def message_sentiment(text: str) -> int:
+    """+1 for a positive message, -1 for a negative one, 0 for neutral, using the word lists."""
+    words = re.findall(r"<3|[\w']+", text.lower())
+    score = 0
+    for i, w in enumerate(words):
+        value = 1 if w in POSITIVE else -1 if w in NEGATIVE else 0
+        if value and i and words[i - 1] in NEGATORS:
+            value = -value  # "not good", "isn't bad"
+        score += value
+    return (score > 0) - (score < 0)
+
+
+def sentiment_label(positive: int, negative: int, total: int) -> str:
+    if not total:
+        return "Neutral"
+    net = (positive - negative) / total
+    if net >= 0.3:
+        return "Very positive"
+    if net >= 0.1:
+        return "Positive"
+    if net <= -0.3:
+        return "Very negative"
+    if net <= -0.1:
+        return "Negative"
+    return "Mixed" if (positive + negative) / total >= 0.4 else "Neutral"
+
+
+def compute_sentiment(messages: list[ChatMessage]) -> dict:
+    """Sentiment for the whole stream and for its start, middle and end thirds."""
+    def summarize(part: list[ChatMessage]) -> dict:
+        scores = [message_sentiment(m.text) for m in part]
+        pos, neg = scores.count(1), scores.count(-1)
+        return {
+            "label": sentiment_label(pos, neg, len(part)),
+            "positive": pos,
+            "negative": neg,
+            "neutral": len(part) - pos - neg,
+            "total": len(part),
+        }
+
+    third = len(messages) / 3
+    parts = [messages[round(i * third):round((i + 1) * third)] for i in range(3)]
+    return {
+        "overall": summarize(messages),
+        "phases": [summarize(p) for p in parts] if len(messages) >= 9 else [],
+    }
+
+
+def compute_stats(messages: list[ChatMessage], top: int = 10, channel: str | None = None) -> dict:
     if not messages:
         return {"count": 0}
-    kept = filter_messages(messages)
-    users = Counter(m.user for m in messages)
+    people, bots = split_bots(messages, channel)
+    kept = filter_messages(people)
+    users = Counter(m.user for m in people)
     words = Counter(
         w
         for m in kept
         for w in re.findall(r"[\w']+", m.text.lower())
         if len(w) > 2 and w not in STOPWORDS and not w.isdigit()
     )
-    per_minute = Counter(m.time.replace(second=0, microsecond=0) for m in messages)
+    per_minute = Counter(m.time.replace(second=0, microsecond=0) for m in people or messages)
     busiest, busiest_count = per_minute.most_common(1)[0]
     start, end = messages[0].time, messages[-1].time
     return {
         "count": len(messages),
         "kept": len(kept),
+        "bots": len(bots),
         "chatters": len(users),
         "start": start,
         "end": end,
@@ -70,6 +186,7 @@ def compute_stats(messages: list[ChatMessage], top: int = 10) -> dict:
         "top_words": words.most_common(top),
         "busiest_minute": busiest,
         "busiest_count": busiest_count,
+        "sentiment": compute_sentiment(kept),
     }
 
 
@@ -80,6 +197,40 @@ def _fmt_duration(d: timedelta) -> str:
     return f"{h}h {m}m {s}s" if h else f"{m}m {s}s"
 
 
+def _pct(n: int, total: int) -> str:
+    return f"{round(100 * n / total)}%" if total else "0%"
+
+
+def _format_sentiment(sentiment: dict) -> list[str]:
+    o = sentiment["overall"]
+    if not o["total"]:
+        return []
+    lines = [
+        "## Overall sentiment (word-based estimate)",
+        "",
+        f"**{o['label']}**: {_pct(o['positive'], o['total'])} positive, "
+        f"{_pct(o['negative'], o['total'])} negative, {_pct(o['neutral'], o['total'])} neutral messages.",
+        "",
+    ]
+    if sentiment["phases"]:
+        names = ("Start", "Middle", "End")
+        lines += [
+            "| Part of stream | Mood | Positive | Negative |",
+            "|---|---|---|---|",
+            *[
+                f"| {name} | {p['label']} | {_pct(p['positive'], p['total'])} | {_pct(p['negative'], p['total'])} |"
+                for name, p in zip(names, sentiment["phases"])
+            ],
+            "",
+        ]
+    lines += [
+        "_Counted from word lists, so sarcasm and unfamiliar emotes can fool it. "
+        "The Claude section below, when present, reads chat in context._",
+        "",
+    ]
+    return lines
+
+
 def format_stats(channel: str, stats: dict) -> str:
     if not stats["count"]:
         return f"# Chat summary: {channel}\n\nNo chat messages were captured.\n"
@@ -88,12 +239,14 @@ def format_stats(channel: str, stats: dict) -> str:
         f"# Chat summary: {channel}",
         "",
         f"- **Captured:** {local(stats['start'])} to {local(stats['end'])} ({_fmt_duration(stats['duration'])})",
-        f"- **Messages:** {stats['count']} ({stats['kept']} used for the summary;"
-        " one-word messages other than yes/no/maybe are skipped)",
+        f"- **Messages:** {stats['count']}, {stats['kept']} used for the summary"
+        f" ({stats['bots']} from bots, the channel's own account or repeated automated messages skipped;"
+        " one-word messages other than yes/no/maybe skipped)",
         f"- **Unique chatters:** {stats['chatters']}",
         f"- **Busiest minute:** {stats['busiest_minute'].astimezone().strftime('%H:%M')}"
         f" ({stats['busiest_count']} messages)",
         "",
+        *_format_sentiment(stats["sentiment"]),
         "## Top chatters",
         "",
         *[f"{i}. {user} ({n})" for i, (user, n) in enumerate(stats["top_chatters"], 1)],
@@ -110,9 +263,9 @@ def ai_summary(channel: str, messages: list[ChatMessage]) -> str:
     """Ask Claude for a written summary of the chat. Raises on API errors."""
     import anthropic
 
-    log = "\n".join(m.line() for m in filter_messages(messages))
+    log = "\n".join(m.line() for m in summary_messages(messages, channel))
     if not log:
-        return "_No messages with more than one word, so there was nothing for Claude to summarize._"
+        return "_After skipping bots and one-word messages, there was nothing for Claude to summarize._"
     client = anthropic.Anthropic()
     with client.beta.messages.stream(
         model=MODEL,
