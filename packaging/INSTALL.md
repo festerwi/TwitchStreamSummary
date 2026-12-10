@@ -30,7 +30,8 @@ If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSu
    link) and click **Start watching**.
 3. The program checks whether the channel is live. If it isn't, it asks whether to watch the
    chat anyway.
-4. Chat appears in the window as it comes in, and the viewer count updates every minute.
+4. Chat appears in the window as it comes in (subs, gifts, cheers and raids are marked
+   with `***`), and the viewer count updates every minute.
    It counts the channel you're watching only: when several streamers stream together,
    twitch.tv shows their combined "Total Viewers", which will be higher. Twitch also updates
    the count every few minutes, so it can lag a little behind the site.
@@ -50,6 +51,9 @@ If you close the window while watching, it asks whether to write the summary fir
 
 - The stream's title and game, its peak and average viewers while you watched, and who the
   streamer raided at the end.
+- **Title and game**: when the streamer changed the title or game (only shown if they did).
+- **Subs, bits and raids**: new subs, resubs, gifted subs with the top gifters, bits with the
+  top cheerers, channels that raided in, and announcements.
 - **Overview** and **Main topics**: what several people in chat talked about, with real quotes.
 - **Busiest moments**: when chat suddenly got much busier, and what it was saying.
 - Top chatters, most used words and most used emotes.

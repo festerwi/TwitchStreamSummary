@@ -1,8 +1,10 @@
-"""Notice the moment a channel raids out, using Twitch's EventSub over a WebSocket.
+"""Twitch EventSub over a WebSocket: outgoing raids and title/game changes, as they happen.
 
-Twitch chat doesn't announce an outgoing raid in the raiding channel (only the channel being
-raided gets a notice), so this subscribes to the official `channel.raid` event for raids *from*
-the channel. It needs a signed-in user but no extra permissions.
+- channel.raid (from the channel): Twitch chat doesn't announce an outgoing raid in the raiding
+  channel (only the channel being raided gets a notice), so this is how a raid out is noticed.
+- channel.update: the streamer changed the stream's title or game.
+
+Both need a signed-in user but no extra permissions.
 """
 
 from __future__ import annotations
@@ -34,18 +36,21 @@ def _recv(ws) -> dict | None:
     return json.loads(text) if text else {}
 
 
-def watch_raids(
+def watch_events(
     channel: str,
     done: threading.Event,
     on_raid: Callable[[dict], None],
+    on_update: Callable[[dict], None] | None = None,
     on_error: Callable[[Exception], None] | None = None,
     poll_seconds: float = 1.0,
     retry_seconds: float = 15.0,
 ) -> None:
-    """Until `done` is set, wait for `channel` to raid out, then call `on_raid(event)` once.
+    """Until `done` is set, report `channel`'s title/game changes to `on_update(event)` and its
+    outgoing raid to `on_raid(event)`; watching ends after a raid.
 
-    The event has to_broadcaster_user_login, to_broadcaster_user_name and viewers. Lost
-    connections are retried; failures are reported to `on_error` and never stop the program.
+    A raid event has to_broadcaster_user_login, to_broadcaster_user_name and viewers; an update
+    event has title and category_name. Lost connections are retried; failures are reported to
+    `on_error` and never stop the program.
     """
     try:
         broadcaster = twitch_api.user_id(channel)
@@ -80,14 +85,23 @@ def watch_raids(
                     # After a reconnect message the subscription moves with the session by
                     # itself; a brand new session needs it again.
                     if session["id"] != subscribed_session:
-                        twitch_api.subscribe_raids(broadcaster, session["id"])
+                        twitch_api.subscribe(
+                            "channel.raid", "1", {"from_broadcaster_user_id": broadcaster}, session["id"]
+                        )
+                        twitch_api.subscribe(
+                            "channel.update", "2", {"broadcaster_user_id": broadcaster}, session["id"]
+                        )
                         subscribed_session = session["id"]
                 elif kind == "session_reconnect":
                     url = payload["session"]["reconnect_url"]
                     break
-                elif kind == "notification" and payload.get("subscription", {}).get("type") == "channel.raid":
-                    on_raid(payload.get("event") or {})
-                    return
+                elif kind == "notification":
+                    event_type = (payload.get("subscription") or {}).get("type")
+                    if event_type == "channel.raid":
+                        on_raid(payload.get("event") or {})
+                        return
+                    if event_type == "channel.update" and on_update:
+                        on_update(payload.get("event") or {})
         except twitch_api.SignInNeeded as e:
             if on_error:
                 on_error(e)

@@ -5,7 +5,7 @@ import urllib.parse
 
 import pytest
 
-from twitch_stream_summary import raids, twitch_api
+from twitch_stream_summary import eventsub, twitch_api
 
 
 class FakeTwitch:
@@ -97,8 +97,8 @@ def raid_notification(to="Crackly", viewers=500):
 def fake_twitch(monkeypatch, tmp_path_factory):
     fake = FakeTwitch()
     fake.sockets = []
-    monkeypatch.setattr(raids, "_connect", lambda url, timeout: FakeSocket(fake, url))
-    monkeypatch.setattr(raids, "_recv", lambda ws: ws.recv())
+    monkeypatch.setattr(eventsub, "_connect", lambda url, timeout: FakeSocket(fake, url))
+    monkeypatch.setattr(eventsub, "_recv", lambda ws: ws.recv())
     monkeypatch.setenv("TWITCH_CLIENT_ID", "test-client")
     monkeypatch.setenv("APPDATA", str(tmp_path_factory.mktemp("appdata")))
     monkeypatch.setattr(twitch_api, "_request", fake.request)

@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from datetime import timedelta
 
-from twitch_stream_summary.chat import ChatMessage
+from twitch_stream_summary.chat import ChatEvent, ChatMessage
 from twitch_stream_summary.digest import build_summary
 
 
@@ -160,6 +160,74 @@ def compute_stats(
     }
 
 
+def _hm(t) -> str:
+    return t.astimezone().strftime("%H:%M")
+
+
+def _top(counter: Counter, n: int = 3) -> str:
+    return ", ".join(f"{name} ({count:,})" for name, count in counter.most_common(n))
+
+
+def format_support(events: list[ChatEvent]) -> list[str]:
+    """Markdown lines for subs, gifted subs, bits, incoming raids and announcements."""
+    by_kind: dict[str, list[ChatEvent]] = {}
+    for e in events:
+        by_kind.setdefault(e.kind, []).append(e)
+    lines = []
+    subs = by_kind.get("sub", [])
+    if subs:
+        prime = sum(e.tier == "Prime" for e in subs)
+        lines.append(f"- **New subs:** {len(subs):,}" + (f" ({prime:,} with Prime)" if prime else ""))
+    resubs = by_kind.get("resub", [])
+    if resubs:
+        longest = max(resubs, key=lambda e: e.amount)
+        lines.append(f"- **Resubs:** {len(resubs):,} (longest: {longest.user}, {longest.amount} months)")
+    gifts = by_kind.get("subgift", [])
+    if gifts:
+        gifters = Counter(e.user for e in gifts)
+        lines.append(
+            f"- **Gifted subs:** {len(gifts):,} from {len(gifters):,} gifter{'s' if len(gifters) != 1 else ''}."
+            f" Top: {_top(gifters)}"
+        )
+    bits = by_kind.get("bits", [])
+    if bits:
+        cheerers: Counter = Counter()
+        for e in bits:
+            cheerers[e.user] += e.amount
+        lines.append(f"- **Bits:** {sum(cheerers.values()):,} from {len(cheerers):,} cheerer{'s' if len(cheerers) != 1 else ''}. Top: {_top(cheerers)}")
+    for e in by_kind.get("raid", []):
+        lines.append(f"- **Raided by:** {e.user} with {e.amount:,} viewer{'' if e.amount == 1 else 's'} at {_hm(e.time)}")
+    for e in by_kind.get("announcement", [])[:5]:
+        lines.append(f"- **Announcement** at {_hm(e.time)} from {e.user}: {e.text}")
+    return ["## Subs, bits and raids", "", *lines, ""] if lines else []
+
+
+def build_timeline(samples: list[dict], changes: list[dict]) -> list[dict]:
+    """When the title or game changed: from the once-a-minute samples plus the changes Twitch
+    reported the moment they happened. Each entry has time, title and game."""
+    entries = sorted(
+        ({"time": d["time"], "title": d.get("title") or "", "game": d.get("game") or ""} for d in [*samples, *changes]),
+        key=lambda d: d["time"],
+    )
+    timeline: list[dict] = []
+    for e in entries:
+        if not timeline or (e["title"], e["game"]) != (timeline[-1]["title"], timeline[-1]["game"]):
+            timeline.append(e)
+    return timeline
+
+
+def format_timeline(timeline: list[dict]) -> list[str]:
+    """Markdown lines listing title/game changes; nothing when they never changed."""
+    if len(timeline) < 2:
+        return []
+    lines = ["## Title and game", ""]
+    for i, e in enumerate(timeline):
+        end = f" to {_hm(timeline[i + 1]['time'])}" if i + 1 < len(timeline) else " onward"
+        game = f"**{e['game']}**" if e["game"] else "(no game)"
+        lines.append(f"- {_hm(e['time'])}{end}: {game}, \"{e['title']}\"")
+    return [*lines, ""]
+
+
 def _fmt_duration(d: timedelta) -> str:
     total = int(d.total_seconds())
     h, rem = divmod(total, 3600)
@@ -181,8 +249,11 @@ def format_stats(channel: str, stats: dict) -> str:
         r = stats["raid"]
         viewers = f" with {r['viewers']:,} viewers" if r.get("viewers") else ""
         stream.append(f"- **Ended with a raid:** to {r['to']}{viewers} at {r['time'].astimezone().strftime('%H:%M')}")
+    extra = [*format_timeline(stats.get("timeline") or []), *format_support(stats.get("events") or [])]
     if not stats["count"]:
-        return "\n".join([f"# Chat summary: {channel}", "", *stream, "", "No chat messages were captured.", ""])
+        return "\n".join(
+            [f"# Chat summary: {channel}", "", *stream, "", "No chat messages were captured.", "", *extra]
+        )
     local = lambda t: t.astimezone().strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731
     lines = [
         f"# Chat summary: {channel}",
@@ -197,6 +268,7 @@ def format_stats(channel: str, stats: dict) -> str:
         f" ({stats['busiest_count']} messages)",
         "",
         *stats["written"],
+        *extra,
         "## Top chatters",
         "",
         *[f"{i}. {user} ({n})" for i, (user, n) in enumerate(stats["top_chatters"], 1)],

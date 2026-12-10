@@ -252,6 +252,7 @@ class App:
                 on_error=lambda e: self.events.put(("error", f"Lost connection to Twitch chat: {e}")),
                 on_stream=lambda info: self.events.put(("stream", info)),
                 on_stream_end=lambda reason: self.events.put(("stream_ended", reason)),
+                on_event=lambda e: self.events.put(("event", e)),
             )
             self.events.put(("summarizing", len(messages)))
             path = write_summary(folder, channel, messages)
@@ -310,6 +311,8 @@ class App:
                 kind, *data = self.events.get_nowait()
                 if kind == "live":
                     self.on_live_result(*data)
+                elif kind == "event":
+                    self.append_line(data[0].line())
                 elif kind == "stream":
                     self.show_stream(data[0])
                 elif kind == "stream_ended":

@@ -1,4 +1,4 @@
-"""Read a Twitch channel's chat anonymously over Twitch IRC.
+"""Read a Twitch channel's chat, and its sub, gift, cheer and raid notices, anonymously over Twitch IRC.
 
 Twitch lets anyone read chat without logging in by using a "justinfan" nickname,
 so no Twitch account or API key is needed.
@@ -43,6 +43,68 @@ class ChatMessage:
         return f"[{self.time.astimezone().strftime('%H:%M:%S')}] {self.user}: {self.text}"
 
 
+@dataclass
+class ChatEvent:
+    """Something chat shows besides messages: a sub, gift, cheer, incoming raid or announcement.
+
+    kind is one of: sub, resub, subgift, mysterygift, bits, raid, announcement.
+    """
+
+    time: datetime
+    kind: str
+    user: str  # who subscribed, gifted, cheered or raided
+    amount: int = 0  # bits cheered, raid viewers, subs in a mystery gift, months for a resub
+    tier: str = ""  # "Prime", "1", "2" or "3" for subs
+    recipient: str = ""  # who received a gifted sub
+    text: str = ""  # the message that came with it, if any
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["time"] = self.time.isoformat()
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ChatEvent":
+        return cls(**{**d, "time": datetime.fromisoformat(d["time"])})
+
+    def line(self) -> str:
+        when = self.time.astimezone().strftime("%H:%M:%S")
+        if self.tier == "Prime":
+            tier = " with Prime"
+        elif self.tier:
+            tier = f" (tier {self.tier})"
+        else:
+            tier = ""
+        what = {
+            "sub": f"{self.user} subscribed{tier}",
+            "resub": f"{self.user} resubscribed{tier} for {self.amount} months",
+            "subgift": f"{self.user} gifted a sub{tier} to {self.recipient}",
+            "mysterygift": f"{self.user} is gifting {self.amount} subs{tier}",
+            "bits": f"{self.user} cheered {self.amount:,} bits",
+            "raid": f"{self.user} raided with {self.amount:,} viewer{'' if self.amount == 1 else 's'}",
+            "announcement": f"Announcement from {self.user}",
+        }.get(self.kind, f"{self.user}: {self.kind}")
+        return f"[{when}] *** {what}" + (f": {self.text}" if self.text else "")
+
+
+USERNOTICE_KINDS = {
+    "sub": "sub",
+    "resub": "resub",
+    "subgift": "subgift",
+    "submysterygift": "mysterygift",
+    "raid": "raid",
+    "announcement": "announcement",
+}
+
+
+def _tier(plan: str) -> str:
+    return "Prime" if plan == "Prime" else plan[:1] if plan[:1] in ("1", "2", "3") else ""
+
+
+def _int(value: str) -> int:
+    return int(value) if value.isdigit() else 0
+
+
 def parse_tags(raw: str) -> dict[str, str]:
     tags = {}
     for part in raw.split(";"):
@@ -64,6 +126,58 @@ def parse_emotes(tag: str, text: str) -> list[str]:
             if name and not any(c.isspace() for c in name):
                 found.append((int(start), name))
     return [name for _, name in sorted(found)]
+
+
+def parse_line(line: str, now: datetime | None = None) -> list[ChatMessage | ChatEvent]:
+    """Everything one raw IRC line holds: a chat message, a cheer (message plus bits event), or a
+    sub/gift/raid/announcement event. Other lines give an empty list."""
+    msg = parse_privmsg(line, now)
+    if msg is not None:
+        out: list[ChatMessage | ChatEvent] = [msg]
+        tags = parse_tags(line[1:].partition(" ")[0]) if line.startswith("@") else {}
+        bits = _int(tags.get("bits", ""))
+        if bits:
+            out.append(ChatEvent(time=msg.time, kind="bits", user=msg.user, amount=bits))
+        return out
+    event = parse_usernotice(line, now)
+    return [event] if event else []
+
+
+def parse_usernotice(line: str, now: datetime | None = None) -> ChatEvent | None:
+    """A USERNOTICE line (sub, resub, gift, raid, announcement) as a ChatEvent."""
+    if not line.startswith("@"):
+        return None
+    raw_tags, _, rest = line[1:].partition(" ")
+    tags = parse_tags(raw_tags)
+    _prefix, _, rest = rest.partition(" ")
+    command, _, rest = rest.partition(" ")
+    kind = USERNOTICE_KINDS.get(tags.get("msg-id", ""))
+    if command != "USERNOTICE" or not kind:
+        return None
+    text = rest.partition(" :")[2]
+    ts = tags.get("tmi-sent-ts", "")
+    if ts.isdigit():
+        time = datetime.fromtimestamp(int(ts) / 1000, tz=timezone.utc)
+    else:
+        time = now or datetime.now(timezone.utc)
+    user = tags.get("display-name") or tags.get("login") or "unknown"
+    amount = 0
+    if kind == "resub":
+        amount = _int(tags.get("msg-param-cumulative-months", ""))
+    elif kind == "mysterygift":
+        amount = _int(tags.get("msg-param-mass-gift-count", ""))
+    elif kind == "raid":
+        user = tags.get("msg-param-displayName") or tags.get("msg-param-login") or user
+        amount = _int(tags.get("msg-param-viewerCount", ""))
+    return ChatEvent(
+        time=time,
+        kind=kind,
+        user=user,
+        amount=amount,
+        tier=_tier(tags.get("msg-param-sub-plan", "")),
+        recipient=tags.get("msg-param-recipient-display-name", ""),
+        text=text,
+    )
 
 
 def parse_privmsg(line: str, now: datetime | None = None) -> ChatMessage | None:
@@ -97,8 +211,8 @@ def normalize_channel(name: str) -> str:
     return name.lstrip("#").strip("/").split("/")[0]
 
 
-def read_chat(channel: str, timeout: float = 1.0) -> Iterator[ChatMessage | None]:
-    """Yield chat messages from a channel forever.
+def read_chat(channel: str, timeout: float = 1.0) -> Iterator[ChatMessage | ChatEvent | None]:
+    """Yield chat messages and events (subs, gifts, cheers, raids) from a channel forever.
 
     Yields None roughly every `timeout` seconds when chat is quiet, so callers can
     check for a time limit without waiting for the next message.
@@ -109,7 +223,8 @@ def read_chat(channel: str, timeout: float = 1.0) -> Iterator[ChatMessage | None
             def send(msg: str) -> None:
                 sock.sendall((msg + "\r\n").encode("utf-8"))
 
-            send("CAP REQ :twitch.tv/tags")
+            # tags: names, times, emotes, bits. commands: sub/gift/raid notices (USERNOTICE).
+            send("CAP REQ :twitch.tv/tags twitch.tv/commands")
             send("PASS SCHMOOPIIE")
             send(f"NICK justinfan{random.randint(10000, 99999)}")
             send(f"JOIN #{channel}")
@@ -130,6 +245,4 @@ def read_chat(channel: str, timeout: float = 1.0) -> Iterator[ChatMessage | None
                     if line.startswith("PING"):
                         send("PONG" + line[4:])
                         continue
-                    msg = parse_privmsg(line)
-                    if msg:
-                        yield msg
+                    yield from parse_line(line)

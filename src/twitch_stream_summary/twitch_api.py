@@ -213,15 +213,15 @@ def user_id(channel: str) -> str | None:
     return users[0]["id"] if users else None
 
 
-def subscribe_raids(broadcaster_id: str, session_id: str) -> None:
-    """Ask Twitch to send this EventSub WebSocket session the channel's outgoing raids."""
+def subscribe(kind: str, version: str, condition: dict, session_id: str) -> None:
+    """Ask Twitch to send an EventSub event type to this WebSocket session."""
     status, body = _api(
         "POST",
         SUBSCRIPTIONS_URL,
         json_body={
-            "type": "channel.raid",
-            "version": "1",
-            "condition": {"from_broadcaster_user_id": broadcaster_id},
+            "type": kind,
+            "version": version,
+            "condition": condition,
             "transport": {"method": "websocket", "session_id": session_id},
         },
     )

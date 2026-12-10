@@ -2,8 +2,7 @@ import json
 import threading
 import time
 
-from twitch_stream_summary import cli, raids, twitch_api
-from twitch_stream_summary.summary import compute_stats, format_stats
+from twitch_stream_summary import cli, eventsub, twitch_api
 
 from conftest import live, raid_notification
 from test_cli import msg
@@ -70,7 +69,7 @@ def test_never_live_does_not_auto_stop(fake_twitch, tmp_path):
 
 def test_raid_out_is_noticed(fake_twitch):
     done, raided = threading.Event(), []
-    t = threading.Thread(target=raids.watch_raids, args=("chan", done, raided.append), kwargs={"poll_seconds": 0.01})
+    t = threading.Thread(target=eventsub.watch_events, args=("chan", done, raided.append), kwargs={"poll_seconds": 0.01})
     t.start()
     wait_for(lambda: fake_twitch.subscriptions)
     sub = fake_twitch.subscriptions[0]
@@ -85,7 +84,7 @@ def test_raid_out_is_noticed(fake_twitch):
 
 def test_raid_watch_follows_reconnect(fake_twitch):
     done, raided = threading.Event(), []
-    t = threading.Thread(target=raids.watch_raids, args=("chan", done, raided.append), kwargs={"poll_seconds": 0.01})
+    t = threading.Thread(target=eventsub.watch_events, args=("chan", done, raided.append), kwargs={"poll_seconds": 0.01})
     t.start()
     wait_for(lambda: fake_twitch.subscriptions)
     fake_twitch.sockets[0].inbox.put(
@@ -108,7 +107,7 @@ def test_watch_stops_on_raid_and_summary_mentions_it(fake_twitch, tmp_path, monk
             yield None
 
     monkeypatch.setattr(cli, "read_chat", fake_read_chat)
-    monkeypatch.setattr(raids, "watch_raids", lambda channel, done, on_raid: on_raid(
+    monkeypatch.setattr(eventsub, "watch_events", lambda channel, done, on_raid, on_update: on_raid(
         {"to_broadcaster_user_name": "Crackly", "viewers": 512}))
     reasons = []
     messages = cli.watch("chan", tmp_path, None, True, on_stream_end=reasons.append)
@@ -135,5 +134,5 @@ def test_keep_watching_turns_auto_stop_off(monkeypatch, tmp_path):
 def test_sign_in_problem_stops_raid_watch_quietly(fake_twitch):
     twitch_api.sign_out()
     errors = []
-    raids.watch_raids("chan", threading.Event(), lambda e: None, on_error=errors.append)
+    eventsub.watch_events("chan", threading.Event(), lambda e: None, on_error=errors.append)
     assert isinstance(errors[0], twitch_api.SignInNeeded)

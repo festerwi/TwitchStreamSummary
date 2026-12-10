@@ -13,10 +13,10 @@ from datetime import datetime
 from pathlib import Path
 
 from twitch_stream_summary import __version__
-from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
+from twitch_stream_summary.chat import ChatEvent, ChatMessage, normalize_channel, read_chat
 from twitch_stream_summary.importer import ImportedChat, load_chat_file
-from twitch_stream_summary import raids, twitch_api
-from twitch_stream_summary.summary import compute_stats, format_stats
+from twitch_stream_summary import eventsub, twitch_api
+from twitch_stream_summary.summary import build_timeline, compute_stats, format_stats
 
 
 # Stop watching once a stream that was live has been offline this long.
@@ -99,6 +99,37 @@ def load_stream_samples(folder: Path) -> list[dict]:
     return samples
 
 
+def load_events(folder: Path) -> list[ChatEvent]:
+    """Subs, gifts, cheers, raids and announcements saved while watching (events.jsonl)."""
+    path = folder / "events.jsonl"
+    if not path.exists():
+        return []
+    events = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                events.append(ChatEvent.from_dict(json.loads(line)))
+            except (ValueError, TypeError, KeyError):
+                continue
+    return events
+
+
+def load_changes(folder: Path) -> list[dict]:
+    """Title/game changes Twitch reported while watching (changes.jsonl)."""
+    path = folder / "changes.jsonl"
+    if not path.exists():
+        return []
+    changes = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+                changes.append({**d, "time": datetime.fromisoformat(d["time"])})
+            except (ValueError, KeyError):
+                continue
+    return changes
+
+
 def load_raid(folder: Path) -> dict | None:
     try:
         raid = json.loads((folder / "raid.json").read_text(encoding="utf-8"))
@@ -108,8 +139,11 @@ def load_raid(folder: Path) -> dict | None:
 
 
 def write_summary(folder: Path, channel: str, messages: list[ChatMessage]) -> Path:
-    stats = compute_stats(messages, channel=channel, stream=load_stream_samples(folder))
+    samples = load_stream_samples(folder)
+    stats = compute_stats(messages, channel=channel, stream=samples)
     stats["raid"] = load_raid(folder)
+    stats["events"] = load_events(folder)
+    stats["timeline"] = build_timeline(samples, load_changes(folder))
     text = format_stats(channel, stats)
     path = folder / "summary.md"
     path.write_text(text, encoding="utf-8")
@@ -152,6 +186,7 @@ def watch(
     sample_seconds: float = 60,
     offline_minutes: float | None = OFFLINE_MINUTES,
     on_stream_end: Callable[[str], None] | None = None,
+    on_event: Callable[[ChatEvent], None] | None = None,
 ) -> list[ChatMessage]:
     """Save chat until `stop` is set, Ctrl+C is pressed or `minutes` pass.
 
@@ -178,30 +213,52 @@ def watch(
         },
         daemon=True,
     ).start()
-    if offline_minutes:
-        # Stop right away when the channel raids out: the stream is over.
-        def on_raid(event: dict) -> None:
-            raid = {
-                "time": datetime.now().astimezone().isoformat(),
-                "to": event.get("to_broadcaster_user_name") or event.get("to_broadcaster_user_login") or "",
-                "viewers": event.get("viewers"),
-            }
-            (folder / "raid.json").write_text(json.dumps(raid, ensure_ascii=False), encoding="utf-8")
+    # Title/game changes, and an outgoing raid, which ends the stream (and, with auto-stop on,
+    # the session).
+    def on_update(event: dict) -> None:
+        change = {
+            "time": datetime.now().astimezone().isoformat(),
+            "title": event.get("title") or "",
+            "game": event.get("category_name") or "",
+        }
+        with (folder / "changes.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(change, ensure_ascii=False) + "\n")
+
+    def on_raid(event: dict) -> None:
+        raid = {
+            "time": datetime.now().astimezone().isoformat(),
+            "to": event.get("to_broadcaster_user_name") or event.get("to_broadcaster_user_login") or "",
+            "viewers": event.get("viewers"),
+        }
+        (folder / "raid.json").write_text(json.dumps(raid, ensure_ascii=False), encoding="utf-8")
+        if offline_minutes:
             if on_stream_end:
                 on_stream_end(f"{channel} raided {raid['to']}")
             stop.set()
 
-        threading.Thread(target=raids.watch_raids, args=(channel, done, on_raid), daemon=True).start()
+    threading.Thread(
+        target=eventsub.watch_events, args=(channel, done, on_raid, on_update), daemon=True
+    ).start()
     in_main_thread = threading.current_thread() is threading.main_thread()
     if in_main_thread:
         previous_handler = signal.signal(signal.SIGINT, lambda signum, frame: stop.set())
     with (folder / "chat.jsonl").open("a", encoding="utf-8") as jsonl, \
-         (folder / "chat.txt").open("a", encoding="utf-8") as txt:
+         (folder / "chat.txt").open("a", encoding="utf-8") as txt, \
+         (folder / "events.jsonl").open("a", encoding="utf-8") as events:
         try:
             for msg in read_chat(channel):
                 if stop.is_set():
                     break
-                if msg is not None:
+                if isinstance(msg, ChatEvent):
+                    events.write(json.dumps(msg.to_dict(), ensure_ascii=False) + "\n")
+                    txt.write(msg.line() + "\n")
+                    events.flush()
+                    txt.flush()
+                    if on_event:
+                        on_event(msg)
+                    if not quiet:
+                        print(msg.line())
+                elif msg is not None:
                     messages.append(msg)
                     jsonl.write(json.dumps(msg.to_dict(), ensure_ascii=False) + "\n")
                     txt.write(msg.line() + "\n")

@@ -10,6 +10,11 @@ main ideas chat talked about.
 - Auto-stop: when a channel that was live raids out (Twitch EventSub `channel.raid`, over a
   WebSocket) or has been offline for 3 minutes, watching stops and the summary is written. The
   summary says who was raided. `--keep-watching` turns this off.
+- Subs, resubs, gifted subs, bits, incoming raids and announcements are read from chat (Twitch
+  IRC USERNOTICE and the bits tag), saved to `events.jsonl` and marked `***` in `chat.txt`. The
+  summary totals them, with top gifters and cheerers.
+- Title and game changes come from Twitch EventSub `channel.update` (saved to `changes.jsonl`)
+  plus the once-a-minute samples; the summary lists them when they changed.
 - Each session is saved in its own timestamped folder.
 - Past broadcasts: import chat downloaded with TwitchDownloader or chat-downloader.
 - The summary skips one-word messages (emotes, "lol", "W"…) except **yes**, **no** and **maybe**.
@@ -113,9 +118,13 @@ Each session folder holds:
 
 | File | Contents |
 |---|---|
-| `chat.txt` | every message, one per line: `[20:01:15] user: message` |
+| `chat.txt` | every message, one per line: `[20:01:15] user: message`; subs, gifts, cheers and raids marked `***` |
 | `chat.jsonl` | the same messages as JSON, used by `--summarize` |
-| `summary.md` | the summary: overview, main topics, busiest moments and statistics |
+| `events.jsonl` | subs, gifts, bits, incoming raids and announcements from chat |
+| `stream.jsonl` | viewer count, title and game, once a minute while live |
+| `changes.jsonl` | title/game changes as Twitch reported them |
+| `raid.json` | who the channel raided at the end, if it did |
+| `summary.md` | the summary: stream info, overview, main topics, busiest moments, title/game timeline, subs/bits/raids and statistics |
 
 Messages are written as they arrive, so the chat is kept even if the program is closed abruptly.
 
