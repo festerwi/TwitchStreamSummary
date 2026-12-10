@@ -1,4 +1,4 @@
-# Builds the standalone Windows program people can run without installing Python:
+﻿# Builds the standalone Windows program people can run without installing Python:
 #   dist\TwitchStreamSummary-<version>-windows.zip   (TwitchStreamSummary.exe + "How to use.md")
 #
 # Run from the project folder with the virtual environment set up (see README):
@@ -20,7 +20,7 @@ Write-Host "Building version $version"
 Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 
 # Standalone Windows program (.exe)
-& $python -m PyInstaller --noconfirm --clean --onefile --console `
+& $python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name TwitchStreamSummary `
     --paths src `
     --collect-data certifi `

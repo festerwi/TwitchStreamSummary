@@ -2,7 +2,7 @@
 
 Watches a Twitch channel's chat, saves every message, and when you stop it writes a summary:
 the main ideas chat talked about, the overall mood, top chatters, most used words and emotes.
-Chat bots and one-word messages are left out of the summary.
+Chat bots and one-word messages are left out of the summary. No Twitch account is needed.
 
 ## Install
 
@@ -14,49 +14,35 @@ publisher. Click **More info**, then **Run anyway**.
 
 ## Use
 
-1. Type the Twitch channel you want to watch (for example `shroud`) and press Enter.
-2. Chat appears in the window as it comes in.
-3. When you're done, press **Ctrl+C**. The summary appears in the window.
+1. Type the Twitch channel you want to watch (for example `shroud`, or paste the channel's
+   link) and click **Start watching**.
+2. The program checks whether the channel is live. If it isn't, it asks whether to watch the
+   chat anyway.
+3. Chat appears in the window as it comes in.
+4. When you're done, click **Stop and summarize**. The summary appears in the window.
 
-Each session is saved next to the program in `chats\<channel>\<date and time>\`:
+Sessions are saved in `Documents\Twitch Stream Summary\<channel>\<date and time>`. Click
+**Open saved chats** to go there. Each session has:
 
 - `chat.txt`: every chat message
 - `summary.md`: the summary (open it with Notepad or any Markdown viewer)
 
-No Twitch account is needed.
+If you close the window while watching, it asks whether to write the summary first.
 
 ## The written summary (optional)
 
 The main ideas and mood are written by Claude, Anthropic's AI, which needs your own Anthropic
-account. Without it you still get the statistics.
+API key. Without one you still get the statistics and a word-based mood estimate.
 
-- If you use Anthropic's `ant` command-line tool, run `ant auth login` once.
-- Otherwise, create an API key at https://platform.claude.com and save it by running this in
-  PowerShell, then close and reopen the program:
-
-  ```powershell
-  setx ANTHROPIC_API_KEY "paste-your-key-here"
-  ```
+1. Create an API key at https://platform.claude.com.
+2. Click **Claude API key...** in the program and paste it. It's saved for your Windows user on
+   this computer.
 
 Claude usage is billed to your Anthropic account: a few cents for a quiet chat, more for a very
 busy stream.
 
-## More options
-
-Open PowerShell in the program's folder (Shift + right-click the folder > Open in Terminal):
-
-```powershell
-.\TwitchStreamSummary.exe shroud                # skip the question
-.\TwitchStreamSummary.exe shroud --minutes 30   # stop by itself after 30 minutes
-.\TwitchStreamSummary.exe shroud --no-ai        # statistics only
-.\TwitchStreamSummary.exe --help                # all options
-```
-
 ## Past broadcasts
 
-Twitch doesn't let programs fetch old chat directly. Download a past broadcast's chat with
-[TwitchDownloader](https://github.com/lay295/TwitchDownloader) as JSON, then:
-
-```powershell
-.\TwitchStreamSummary.exe --import chat.json
-```
+Twitch doesn't let programs fetch old chat directly. Download a past broadcast's chat as JSON
+with [TwitchDownloader](https://github.com/lay295/TwitchDownloader), then click
+**Import past broadcast...** and choose the file.

@@ -1,5 +1,5 @@
-"""Starting point for the standalone Windows program built by build.ps1."""
+"""Starting point for the standalone Windows program built by build.ps1: opens the window."""
 
-from twitch_stream_summary.cli import run
+from twitch_stream_summary.gui import main
 
-raise SystemExit(run())
+main()

@@ -6,13 +6,15 @@ import argparse
 import json
 import signal
 import sys
+import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 from twitch_stream_summary import __version__
 from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
-from twitch_stream_summary.importer import load_chat_file
+from twitch_stream_summary.importer import ImportedChat, load_chat_file
 from twitch_stream_summary.summary import ai_summary, compute_stats, format_stats
 
 
@@ -99,6 +101,14 @@ def import_chat(path: Path, channel_arg: str | None, out: Path) -> tuple[str, Pa
     channel = normalize_channel(channel_arg or chat.channel or "") or ask_channel()
     if not channel:
         raise ValueError("No channel given.")
+    folder = save_imported(chat, channel, out)
+    title = f' "{chat.title}"' if chat.title else ""
+    print(f"Imported {len(chat.messages)} messages from #{channel}{title} into {folder}")
+    return channel, folder, chat.messages
+
+
+def save_imported(chat: ImportedChat, channel: str, out: Path) -> Path:
+    """Save an imported chat as a session folder and return the folder."""
     # Name the folder after when the broadcast started, in local time.
     started = chat.started.astimezone() if chat.started else None
     folder = session_folder(out, channel, started, exist_ok=True)
@@ -107,31 +117,40 @@ def import_chat(path: Path, channel_arg: str | None, out: Path) -> tuple[str, Pa
         for msg in chat.messages:
             jsonl.write(json.dumps(msg.to_dict(), ensure_ascii=False) + "\n")
             txt.write(msg.line() + "\n")
-    title = f' "{chat.title}"' if chat.title else ""
-    print(f"Imported {len(chat.messages)} messages from #{channel}{title} into {folder}")
-    return channel, folder, chat.messages
+    return folder
 
 
-def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> list[ChatMessage]:
+def watch(
+    channel: str,
+    folder: Path,
+    minutes: float | None,
+    quiet: bool,
+    stop: threading.Event | None = None,
+    on_message: Callable[[ChatMessage], None] | None = None,
+    on_error: Callable[[Exception], None] | None = None,
+) -> list[ChatMessage]:
+    """Save chat until `stop` is set, Ctrl+C is pressed or `minutes` pass.
+
+    The window version passes its own `stop` event and `on_message` callback and runs this
+    in a background thread, where Ctrl+C handling isn't possible or needed.
+    """
     messages: list[ChatMessage] = []
     deadline = time.monotonic() + minutes * 60 if minutes else None
-    print(f"Watching #{channel}. Saving to {folder}")
-    print("Press Ctrl+C to stop and summarize." + (f" Stopping after {minutes:g} min." if minutes else ""))
-    # Ctrl+C only sets a flag that the loop checks at least once a second. On Windows, letting
-    # it raise KeyboardInterrupt inside the chat loop can end the program before the summary
-    # is written.
-    stop = False
-
-    def request_stop(signum, frame):
-        nonlocal stop
-        stop = True
-
-    previous_handler = signal.signal(signal.SIGINT, request_stop)
+    stop = stop or threading.Event()
+    if not quiet:
+        print(f"Watching #{channel}. Saving to {folder}")
+        print("Press Ctrl+C to stop and summarize." + (f" Stopping after {minutes:g} min." if minutes else ""))
+    # Ctrl+C only sets the stop flag, which the loop checks at least once a second. On Windows,
+    # letting it raise KeyboardInterrupt inside the chat loop can end the program before the
+    # summary is written.
+    in_main_thread = threading.current_thread() is threading.main_thread()
+    if in_main_thread:
+        previous_handler = signal.signal(signal.SIGINT, lambda signum, frame: stop.set())
     with (folder / "chat.jsonl").open("a", encoding="utf-8") as jsonl, \
          (folder / "chat.txt").open("a", encoding="utf-8") as txt:
         try:
             for msg in read_chat(channel):
-                if stop:
+                if stop.is_set():
                     break
                 if msg is not None:
                     messages.append(msg)
@@ -139,6 +158,8 @@ def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> lis
                     txt.write(msg.line() + "\n")
                     jsonl.flush()
                     txt.flush()
+                    if on_message:
+                        on_message(msg)
                     if not quiet:
                         print(msg.line())
                 if deadline and time.monotonic() >= deadline:
@@ -146,10 +167,15 @@ def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> lis
         except KeyboardInterrupt:
             pass
         except (OSError, ConnectionError) as e:
-            print(f"Lost connection to Twitch chat: {e}", file=sys.stderr)
+            if on_error:
+                on_error(e)
+            else:
+                print(f"Lost connection to Twitch chat: {e}", file=sys.stderr)
         finally:
-            signal.signal(signal.SIGINT, previous_handler)
-    print(f"\nStopped. Captured {len(messages)} messages.")
+            if in_main_thread:
+                signal.signal(signal.SIGINT, previous_handler)
+    if not quiet:
+        print(f"\nStopped. Captured {len(messages)} messages.")
     return messages
 
 

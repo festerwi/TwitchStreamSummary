@@ -120,7 +120,10 @@ To make a standalone program for people who don't have Python:
 
 This creates `dist\TwitchStreamSummary-<version>-windows.zip` with `TwitchStreamSummary.exe` and
 a short guide for them ([packaging/INSTALL.md](packaging/INSTALL.md)). They unzip it and
-double-click the .exe. The program isn't signed, so Windows shows a "Windows protected your PC"
+double-click the .exe, which opens a window: type a channel, it checks the channel is live,
+shows chat as it arrives, and shows the summary when they click **Stop and summarize**. Sessions
+are saved in `Documents\Twitch Stream Summary`, and a Claude API key can be entered in the
+window. The window is also available from Python as `twitch-stream-summary-gui`. The program isn't signed, so Windows shows a "Windows protected your PC"
 warning the first time; the guide explains clicking **More info > Run anyway**. Each person needs
 their own Claude API key for the written summary.
 
