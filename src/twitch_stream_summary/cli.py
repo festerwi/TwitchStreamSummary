@@ -1,22 +1,127 @@
 """Command-line entry point."""
 
+from __future__ import annotations
+
 import argparse
+import json
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
 
 from twitch_stream_summary import __version__
+from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
+from twitch_stream_summary.summary import ai_summary, compute_stats, format_stats
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="twitch-stream-summary",
-        description="Summarize Twitch streams.",
+        description="Watch a Twitch channel's chat, save it, and summarize it when you stop.",
+    )
+    parser.add_argument("channel", nargs="?", help="channel to watch (asked for if left out)")
+    parser.add_argument("--minutes", type=float, help="stop automatically after this many minutes")
+    parser.add_argument("--out", default="chats", help="folder that session folders go in (default: chats)")
+    parser.add_argument("--no-ai", action="store_true", help="skip the Claude summary, statistics only")
+    parser.add_argument("--quiet", action="store_true", help="don't print chat messages as they arrive")
+    parser.add_argument(
+        "--summarize",
+        metavar="FOLDER",
+        help="re-summarize a saved session folder instead of watching chat",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
 
+def ask_channel() -> str:
+    while True:
+        try:
+            name = normalize_channel(input("Which Twitch channel do you want to watch? "))
+        except EOFError:
+            return ""
+        if name:
+            return name
+        print("Please enter a channel name (for example: shroud).")
+
+
+def session_folder(out: Path, channel: str, now: datetime | None = None) -> Path:
+    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    folder = out / f"{channel}_{stamp}"
+    folder.mkdir(parents=True, exist_ok=False)
+    return folder
+
+
+def load_messages(folder: Path) -> list[ChatMessage]:
+    path = folder / "chat.jsonl"
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as f:
+        return [ChatMessage.from_dict(json.loads(line)) for line in f if line.strip()]
+
+
+def write_summary(folder: Path, channel: str, messages: list[ChatMessage], use_ai: bool) -> Path:
+    text = format_stats(channel, compute_stats(messages))
+    if use_ai and messages:
+        print("Asking Claude to summarize the chat...")
+        try:
+            text += "\n" + ai_summary(channel, messages) + "\n"
+        except Exception as e:  # keep the stats even if the AI step fails
+            print(f"Claude summary failed: {e}", file=sys.stderr)
+            text += f"\n_Claude summary unavailable: {type(e).__name__}._\n"
+    path = folder / "summary.md"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> list[ChatMessage]:
+    messages: list[ChatMessage] = []
+    deadline = time.monotonic() + minutes * 60 if minutes else None
+    print(f"Watching #{channel}. Saving to {folder}")
+    print("Press Ctrl+C to stop and summarize." + (f" Stopping after {minutes:g} min." if minutes else ""))
+    with (folder / "chat.jsonl").open("a", encoding="utf-8") as jsonl, \
+         (folder / "chat.txt").open("a", encoding="utf-8") as txt:
+        try:
+            for msg in read_chat(channel):
+                if msg is not None:
+                    messages.append(msg)
+                    jsonl.write(json.dumps(msg.to_dict(), ensure_ascii=False) + "\n")
+                    txt.write(msg.line() + "\n")
+                    jsonl.flush()
+                    txt.flush()
+                    if not quiet:
+                        print(msg.line())
+                if deadline and time.monotonic() >= deadline:
+                    break
+        except KeyboardInterrupt:
+            pass
+        except (OSError, ConnectionError) as e:
+            print(f"Lost connection to Twitch chat: {e}", file=sys.stderr)
+    print(f"\nStopped. Captured {len(messages)} messages.")
+    return messages
+
+
 def main(argv: list[str] | None = None) -> int:
-    build_parser().parse_args(argv)
-    print("TwitchStreamSummary: nothing to do yet.")
+    args = build_parser().parse_args(argv)
+
+    if args.summarize:
+        folder = Path(args.summarize)
+        messages = load_messages(folder)
+        channel = folder.name.rsplit("_", 2)[0]
+        path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
+        print(path.read_text(encoding="utf-8"))
+        return 0
+
+    channel = normalize_channel(args.channel) if args.channel else ask_channel()
+    if not channel:
+        print("No channel given.", file=sys.stderr)
+        return 1
+
+    folder = session_folder(Path(args.out), channel)
+    messages = watch(channel, folder, args.minutes, args.quiet)
+    path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
+    print()
+    print(path.read_text(encoding="utf-8"))
+    print(f"Saved to {folder}")
     return 0
 
 

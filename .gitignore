@@ -24,3 +24,6 @@ htmlcov/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Saved chat sessions
+chats/
