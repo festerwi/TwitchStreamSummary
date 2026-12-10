@@ -159,3 +159,35 @@ def test_bots_and_repeated_automated_messages_are_skipped():
     people, _ = split_bots(msgs, channel="bigang210")
     assert [m.user for m in people] == ["viewerone"]
     assert compute_stats(msgs, channel="bigang210")["bots"] == 8
+
+
+def test_emotes_tag_from_live_chat():
+    line = (
+        "@display-name=Fan;emotes=25:0-4,17-21/30259:6-12;tmi-sent-ts=1765396800000 "
+        ":fan!fan@fan.tmi.twitch.tv PRIVMSG #chan :Kappa HeyGuys hi Kappa"
+    )
+    m = parse_privmsg(line)
+    assert m.emotes == ["Kappa", "HeyGuys", "Kappa"]
+    assert ChatMessage.from_dict(m.to_dict()).emotes == m.emotes
+    # Sessions saved before emotes were recorded still load.
+    old = {"time": T0.isoformat(), "user": "a", "text": "hi"}
+    assert ChatMessage.from_dict(old).emotes == []
+
+
+def test_emotes_counted_separately_from_words():
+    msgs = [
+        msg("bigang21Xmasraver raid time bigang21Xmasraver", "a", 0),
+        msg("CurseLit", "b", 1),  # one-word emote message: counts as an emote, not for the summary
+        msg("love the raid Clap", "c", 2),
+        msg("we clap for raid", "d", 3),
+        msg("tagged ourEmote here", "e", 4),
+    ]
+    msgs[0].emotes = ["bigang21Xmasraver", "bigang21Xmasraver"]  # labeled by Twitch
+    msgs[4].emotes = ["ourEmote"]
+    stats = compute_stats(msgs)
+    words = dict(stats["top_words"])
+    emotes = dict(stats["top_emotes"])
+    assert emotes == {"bigang21Xmasraver": 2, "CurseLit": 1, "Clap": 1, "ourEmote": 1}
+    assert words["raid"] == 3 and words["clap"] == 1
+    assert "bigang21xmasraver" not in words and "ouremote" not in words
+    assert "## Most used emotes" in format_stats("chan", stats)

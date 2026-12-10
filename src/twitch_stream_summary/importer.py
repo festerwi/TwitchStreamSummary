@@ -39,8 +39,15 @@ def _from_twitchdownloader(data: dict) -> ImportedChat:
         if text is None:
             text = "".join(f.get("text", "") for f in message.get("fragments") or [])
         user = commenter.get("display_name") or commenter.get("name") or "unknown"
+        emotes = [
+            f.get("text", "").strip()
+            for f in message.get("fragments") or []
+            if f.get("emoticon") and f.get("text", "").strip()
+        ]
         if c.get("created_at"):
-            messages.append(ChatMessage(time=_parse_time(c["created_at"]), user=user, text=text))
+            messages.append(
+                ChatMessage(time=_parse_time(c["created_at"]), user=user, text=text, emotes=emotes)
+            )
     streamer = data.get("streamer") or {}
     video = data.get("video") or {}
     channel = streamer.get("login") or streamer.get("name")
@@ -57,7 +64,13 @@ def _from_chat_downloader(items: list) -> ImportedChat:
         user = author.get("display_name") or author.get("name") or "unknown"
         # chat-downloader timestamps are microseconds since 1970.
         time = datetime.fromtimestamp(item["timestamp"] / 1_000_000, tz=timezone.utc)
-        messages.append(ChatMessage(time=time, user=user, text=item["message"] or ""))
+        emotes = [
+            e["name"]
+            for e in item.get("emotes") or []
+            if isinstance(e, dict) and e.get("name")
+            for _ in range(max(1, len(e.get("locations") or [])))
+        ]
+        messages.append(ChatMessage(time=time, user=user, text=item["message"] or "", emotes=emotes))
     return ImportedChat(channel=None, title=None, started=None, messages=messages)
 
 

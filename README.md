@@ -12,6 +12,10 @@ main ideas chat talked about.
   post command and bot output), and repeated automated messages: when one account posts
   the same message pattern 3 or more times, ignoring @names and numbers (for example a channel's
   "@viewer has their raid pants on!"). The saved chat files still keep every message.
+- Emotes are listed separately from words ("Most used emotes"). Twitch says which words are its
+  own emotes, including channel emotes like `bigang21Xmasraver`. BetterTTV/FrankerFaceZ/7TV
+  emotes aren't labeled by Twitch, so only a list of popular ones is recognized. Sessions saved
+  before emotes were recorded show no emote list.
 - Each summary includes the overall sentiment of chat, for the whole stream and its start,
   middle and end.
 - The written summary of main ideas comes from Claude. Without Claude credentials you still get
@@ -105,6 +109,20 @@ Each session folder holds:
 | `summary.md` | statistics and the Claude summary of main ideas |
 
 Messages are written as they arrive, so the chat is kept even if the program is closed abruptly.
+
+## Sharing it (Windows program)
+
+To make a standalone program for people who don't have Python:
+
+```powershell
+.\build.ps1
+```
+
+This creates `dist\TwitchStreamSummary-<version>-windows.zip` with `TwitchStreamSummary.exe` and
+a short guide for them ([packaging/INSTALL.md](packaging/INSTALL.md)). They unzip it and
+double-click the .exe. The program isn't signed, so Windows shows a "Windows protected your PC"
+warning the first time; the guide explains clicking **More info > Run anyway**. Each person needs
+their own Claude API key for the written summary.
 
 ## Tests
 

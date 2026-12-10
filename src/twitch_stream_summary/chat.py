@@ -10,7 +10,7 @@ import random
 import socket
 import ssl
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 HOST = "irc.chat.twitch.tv"
@@ -22,6 +22,8 @@ class ChatMessage:
     time: datetime
     user: str
     text: str
+    # Emote names used in the message, once per use, when the source says which words are emotes.
+    emotes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -30,7 +32,12 @@ class ChatMessage:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ChatMessage":
-        return cls(time=datetime.fromisoformat(d["time"]), user=d["user"], text=d["text"])
+        return cls(
+            time=datetime.fromisoformat(d["time"]),
+            user=d["user"],
+            text=d["text"],
+            emotes=list(d.get("emotes") or []),
+        )
 
     def line(self) -> str:
         return f"[{self.time.astimezone().strftime('%H:%M:%S')}] {self.user}: {self.text}"
@@ -42,6 +49,21 @@ def parse_tags(raw: str) -> dict[str, str]:
         key, _, value = part.partition("=")
         tags[key] = value.replace("\\s", " ").replace("\\:", ";").replace("\\\\", "\\")
     return tags
+
+
+def parse_emotes(tag: str, text: str) -> list[str]:
+    """Emote names from Twitch's emotes tag, e.g. "25:0-4,12-16/1902:6-10"."""
+    found: list[tuple[int, str]] = []
+    for group in filter(None, tag.split("/")):
+        _emote_id, _, ranges = group.partition(":")
+        for r in filter(None, ranges.split(",")):
+            start, _, end = r.partition("-")
+            if not (start.isdigit() and end.isdigit()):
+                continue
+            name = text[int(start):int(end) + 1]
+            if name and not any(c.isspace() for c in name):
+                found.append((int(start), name))
+    return [name for _, name in sorted(found)]
 
 
 def parse_privmsg(line: str, now: datetime | None = None) -> ChatMessage | None:
@@ -64,7 +86,7 @@ def parse_privmsg(line: str, now: datetime | None = None) -> ChatMessage | None:
         time = datetime.fromtimestamp(int(tags["tmi-sent-ts"]) / 1000, tz=timezone.utc)
     else:
         time = now or datetime.now(timezone.utc)
-    return ChatMessage(time=time, user=user, text=text)
+    return ChatMessage(time=time, user=user, text=text, emotes=parse_emotes(tags.get("emotes", ""), text))
 
 
 def normalize_channel(name: str) -> str:

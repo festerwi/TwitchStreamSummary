@@ -46,7 +46,8 @@ def ask_channel() -> str:
     while True:
         try:
             name = normalize_channel(input("Which Twitch channel do you want to watch? "))
-        except EOFError:
+        except (EOFError, KeyboardInterrupt):
+            print()
             return ""
         if name:
             return name
@@ -77,8 +78,17 @@ def write_summary(folder: Path, channel: str, messages: list[ChatMessage], use_a
         try:
             text += "\n" + ai_summary(channel, messages) + "\n"
         except Exception as e:  # keep the stats even if the AI step fails
-            print(f"Claude summary failed: {e}", file=sys.stderr)
-            text += f"\n_Claude summary unavailable: {type(e).__name__}._\n"
+            if "authentication" in str(e).lower() or type(e).__name__ == "AuthenticationError":
+                print(
+                    "No working Claude API key was found, so the summary has statistics only.\n"
+                    "To get the written summary, set the ANTHROPIC_API_KEY environment variable"
+                    " (see the README).",
+                    file=sys.stderr,
+                )
+                text += "\n_Claude summary unavailable: no working Claude API key._\n"
+            else:
+                print(f"Claude summary failed: {e}", file=sys.stderr)
+                text += f"\n_Claude summary unavailable: {type(e).__name__}._\n"
     path = folder / "summary.md"
     path.write_text(text, encoding="utf-8")
     return path
@@ -171,8 +181,25 @@ def main(argv: list[str] | None = None) -> int:
     path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
     print()
     print(path.read_text(encoding="utf-8"))
-    print(f"Saved to {folder}")
+    print(f"Saved to {folder.resolve()}")
     return 0
+
+
+def run() -> int:
+    """Entry point for the packaged Windows program.
+
+    When someone double-clicks the .exe, the console window would close as soon as the
+    program ends, so wait for Enter before closing.
+    """
+    double_clicked = getattr(sys, "frozen", False) and len(sys.argv) == 1
+    try:
+        return main()
+    finally:
+        if double_clicked:
+            try:
+                input("\nPress Enter to close this window.")
+            except (EOFError, KeyboardInterrupt):
+                pass
 
 
 if __name__ == "__main__":

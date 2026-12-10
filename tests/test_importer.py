@@ -16,7 +16,7 @@ TWITCHDOWNLOADER = {
             "created_at": "2026-12-09T02:05:00.5Z",
             "content_offset_seconds": 300.5,
             "commenter": {"display_name": "ViewerTwo", "name": "viewertwo"},
-            "message": {"body": "LUL", "fragments": [{"text": "LUL"}]},
+            "message": {"body": "LUL", "fragments": [{"text": "LUL", "emoticon": {"emoticon_id": "425618"}}]},
         },
         {
             "_id": "a",
@@ -36,7 +36,12 @@ CHAT_DOWNLOADER = [
         "time_in_seconds": 60,
         "author": {"name": "viewerone", "display_name": "ViewerOne"},
     },
-    {"message": "maybe", "timestamp": 1765245720000000, "author": {"name": "viewertwo"}},
+    {
+        "message": "maybe Kappa Kappa",
+        "timestamp": 1765245720000000,
+        "author": {"name": "viewertwo"},
+        "emotes": [{"id": "25", "name": "Kappa", "locations": ["6-10", "12-16"]}],
+    },
 ]
 
 
@@ -55,13 +60,15 @@ def test_twitchdownloader_file(tmp_path):
         ("ViewerOne", "is the new patch out yet"),
         ("ViewerTwo", "LUL"),
     ]
+    assert chat.messages[1].emotes == ["LUL"]
 
 
 def test_chat_downloader_file(tmp_path):
     chat = load_chat_file(write(tmp_path, CHAT_DOWNLOADER))
     assert chat.channel is None
-    assert [(m.user, m.text) for m in chat.messages] == [("ViewerOne", "anyone else lagging"), ("viewertwo", "maybe")]
+    assert [(m.user, m.text) for m in chat.messages] == [("ViewerOne", "anyone else lagging"), ("viewertwo", "maybe Kappa Kappa")]
     assert chat.started == datetime.fromtimestamp(1765245660, tz=timezone.utc)
+    assert chat.messages[1].emotes == ["Kappa", "Kappa"]
 
 
 def test_unknown_file_is_rejected(tmp_path):

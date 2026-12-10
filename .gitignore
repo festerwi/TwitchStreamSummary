@@ -27,3 +27,6 @@ Thumbs.db
 
 # Saved chat sessions
 chats/
+
+# Packaging
+*.spec

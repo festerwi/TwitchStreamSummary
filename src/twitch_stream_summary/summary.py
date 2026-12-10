@@ -36,6 +36,18 @@ NEGATIVE = set(
 )
 NEGATORS = {"not", "no", "never", "dont", "don't", "isnt", "isn't", "wasnt", "wasn't", "aint", "ain't"}
 
+# Twitch labels its own emotes in live chat, but not BetterTTV/FrankerFaceZ/7TV emotes, so the
+# popular ones are listed here. Matched with exact capitalization: "Clap" is an emote, "clap" a word.
+KNOWN_EMOTES = set(
+    """Kappa KappaPride Keepo LUL PogChamp Kreygasm BibleThump ResidentSleeper NotLikeThis
+    CurseLit DoritosChip TwitchUnity HeyGuys SeemsGood VoHiYo CoolStoryBob DansGame SMOrc 4Head
+    WutFace Jebaited PJSalt BloodTrail KomodoHype TPFufun PopCorn GlitchCat MingLee FBtouchdown
+    TwitchConHYPE StinkyCheese BOP NomNom PotFriend TableHere FailFish OpieOP Kreygasm
+    KEKW OMEGALUL LULW monkaS monkaW Pog PogU POGGERS Sadge PepeHands PepeLaugh catJAM peepoClap
+    WeirdChamp widepeepoHappy FeelsGoodMan FeelsBadMan FeelsStrongMan Pepega 5Head ICANT Aware
+    Clueless Copium Stare ratJAM xdd Okayge Bedge HUH GIGACHAD BatChest NOTED EZ Clap PauseChamp
+    monkaHmm peepoHappy peepoSad modCheck Kekw""".split()
+)
 # Chat bots seen on many channels. Accounts whose name ends in "bot" are treated as bots too.
 KNOWN_BOTS = set(
     """nightbot streamelements streamlabs fossabot moobot wizebot botrix sery_bot soundalerts
@@ -56,7 +68,8 @@ Write in Markdown with these sections:
 Each bullet names the idea and says briefly what chat thought or said about it.
 ## Overall sentiment - one label for the whole stream (Very positive, Positive, Mixed, Neutral,
 Negative or Very negative), then two or three sentences on why and on how the mood changed from
-the start to the end. Read Twitch slang, emotes and sarcasm the way chat means them.
+the start to the end. Read Twitch slang, emotes and sarcasm the way chat means them. Words like
+bigang21Xmasraver or xqcL are channel emotes (the channel's prefix plus the emote's name).
 ## Overview - two or three sentences on what chat was like overall.
 ## Notable moments - spikes of activity, questions chat voted yes/no on, jokes that took off,
 with approximate times.
@@ -159,18 +172,39 @@ def compute_sentiment(messages: list[ChatMessage]) -> dict:
     }
 
 
+def is_emote(token: str, known: set[str]) -> bool:
+    return token in known or token in KNOWN_EMOTES
+
+
+def split_words_and_emotes(
+    messages: list[ChatMessage], known: set[str]
+) -> tuple[list[str], list[str]]:
+    """All words (lowercase, without stopwords) and all emotes used in the messages."""
+    words, emotes = [], []
+    for m in messages:
+        for token in m.text.split():
+            if is_emote(token, known):
+                emotes.append(token)
+            else:
+                words.extend(
+                    w
+                    for w in re.findall(r"[\w']+", token.lower())
+                    if len(w) > 2 and w not in STOPWORDS and not w.isdigit()
+                )
+    return words, emotes
+
+
 def compute_stats(messages: list[ChatMessage], top: int = 10, channel: str | None = None) -> dict:
     if not messages:
         return {"count": 0}
     people, bots = split_bots(messages, channel)
     kept = filter_messages(people)
     users = Counter(m.user for m in people)
-    words = Counter(
-        w
-        for m in kept
-        for w in re.findall(r"[\w']+", m.text.lower())
-        if len(w) > 2 and w not in STOPWORDS and not w.isdigit()
-    )
+    # Emotes Twitch labeled in any message are recognized everywhere else too.
+    known = {e for m in messages for e in m.emotes}
+    words = Counter(split_words_and_emotes(kept, known)[0])
+    # Emote counts include one-word messages, since emote spam is mostly one-word.
+    emotes = Counter(split_words_and_emotes(people, known)[1])
     per_minute = Counter(m.time.replace(second=0, microsecond=0) for m in people or messages)
     busiest, busiest_count = per_minute.most_common(1)[0]
     start, end = messages[0].time, messages[-1].time
@@ -184,6 +218,7 @@ def compute_stats(messages: list[ChatMessage], top: int = 10, channel: str | Non
         "duration": end - start,
         "top_chatters": users.most_common(top),
         "top_words": words.most_common(top),
+        "top_emotes": emotes.most_common(top),
         "busiest_minute": busiest,
         "busiest_count": busiest_count,
         "sentiment": compute_sentiment(kept),
@@ -254,6 +289,10 @@ def format_stats(channel: str, stats: dict) -> str:
         "## Most used words",
         "",
         ", ".join(f"{w} ({n})" for w, n in stats["top_words"]) or "(none)",
+        "",
+        "## Most used emotes",
+        "",
+        ", ".join(f"{e} ({n})" for e, n in stats["top_emotes"]) or "(none)",
         "",
     ]
     return "\n".join(lines)
