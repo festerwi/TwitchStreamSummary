@@ -3,7 +3,10 @@
 Watch a Twitch channel's chat, save every message, and when you stop, get a summary of the
 main ideas chat talked about.
 
-- Reads chat anonymously: no Twitch account or Twitch API key needed.
+- Requires signing in with Twitch (device code sign-in: the program shows a code, the user
+  approves it on twitch.tv, and the program never sees their password). The sign-in is used
+  with Twitch's official API to check whether a channel is live and to record its viewer count,
+  title and game every minute while watching. Chat itself is read anonymously.
 - Each session is saved in its own timestamped folder.
 - Past broadcasts: import chat downloaded with TwitchDownloader or chat-downloader.
 - The summary skips one-word messages (emotes, "lol", "W"…) except **yes**, **no** and **maybe**.
@@ -43,13 +46,15 @@ pip install -e ".[dev]"
 twitch-stream-summary
 ```
 
-It asks which channel to watch, then shows chat as it arrives. Press **Ctrl+C** to stop and
+The first time, it asks you to sign in with Twitch: it prints a code and opens twitch.tv in
+your browser to approve it. It then asks which channel to watch and shows chat as it arrives. Press **Ctrl+C** to stop and
 summarize.
 
 Other options:
 
 ```powershell
 twitch-stream-summary shroud               # skip the prompt
+twitch-stream-summary --sign-out           # forget the Twitch sign-in
 twitch-stream-summary shroud --minutes 30  # stop by itself after 30 minutes
 twitch-stream-summary shroud --quiet       # don't print chat while watching
 twitch-stream-summary --summarize chats\shroud\2026-12-10_20-00-00   # redo a summary
@@ -128,12 +133,21 @@ This creates in `dist\`:
   Windows' Installed apps. Uninstalling keeps saved chats.
 - `TwitchStreamSummary-<version>-windows.zip`: the same program to run without installing.
 
-Python and everything else the program needs are packed into the .exe. It opens a window: type
-a channel, it checks the channel is live, shows chat as it arrives, and shows the summary when
-they click **Stop and summarize**. Sessions are saved in `Documents\Twitch Stream Summary`. The guide included for them is
+Python and everything else the program needs are packed into the .exe. It opens a window: they
+sign in with Twitch, type a channel, it checks the channel is live, shows chat and the viewer
+count as they arrive, and shows the summary when they click **Stop and summarize**. Sessions are
+saved in `Documents\Twitch Stream Summary`; the sign-in is kept in
+`%APPDATA%\TwitchStreamSummary` and removed on uninstall. The guide included for them is
 [packaging/INSTALL.md](packaging/INSTALL.md). The program isn't signed, so Windows shows a
 "Windows protected your PC" warning the first time (**More info > Run anyway**). The window is
 also available from Python as `twitch-stream-summary-gui`.
+
+### The Twitch app
+
+Sign-in uses a Twitch app registered at [dev.twitch.tv/console](https://dev.twitch.tv/console)
+with **Client Type: Public**. Public apps have no secret, so the app's Client ID is safe to
+build into the program: set `CLIENT_ID` in `src/twitch_stream_summary/twitch_api.py`. The
+`TWITCH_CLIENT_ID` environment variable overrides it.
 
 Bump `__version__` in `src/twitch_stream_summary/__init__.py` before building a new release;
 the installer then upgrades an existing install.

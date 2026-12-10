@@ -3,7 +3,7 @@
 Watches a Twitch channel's chat, saves every message, and when you stop it writes a summary:
 the main topics chat talked about, the busiest moments, chat votes, top chatters, most used
 words and emotes.
-Chat bots and one-word messages are left out of the summary. No Twitch account is needed.
+Chat bots and one-word messages are left out of the summary. You need a Twitch account to sign in.
 
 ## Install
 
@@ -21,12 +21,17 @@ If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSu
 
 ## Use
 
-1. Type the Twitch channel you want to watch (for example `shroud`, or paste the channel's
+1. The first time, click **Sign in with Twitch**. Your browser opens Twitch's own sign-in page;
+   check the code matches the one in the program and approve it. The program never sees your
+   password, and it can only read public stream information (whether a channel is live, its
+   viewer count, title and game). It can't chat or change anything on your account. The
+   sign-in lasts about a month; after that the program asks you to sign in again.
+2. Type the Twitch channel you want to watch (for example `shroud`, or paste the channel's
    link) and click **Start watching**.
-2. The program checks whether the channel is live. If it isn't, it asks whether to watch the
+3. The program checks whether the channel is live. If it isn't, it asks whether to watch the
    chat anyway.
-3. Chat appears in the window as it comes in.
-4. When you're done, click **Stop and summarize**. The summary appears in the window.
+4. Chat appears in the window as it comes in, and the viewer count updates every minute.
+5. When you're done, click **Stop and summarize**. The summary appears in the window.
 
 Sessions are saved in `Documents\Twitch Stream Summary\<channel>\<date and time>`. Click
 **Open saved chats** to go there. Each session has:
@@ -38,13 +43,15 @@ If you close the window while watching, it asks whether to write the summary fir
 
 ## What the summary shows
 
+- The stream's title and game, and its peak and average viewers while you watched.
 - **Overview** and **Main topics**: what several people in chat talked about, with real quotes.
 - **Busiest moments**: when chat suddenly got much busier, and what it was saying.
 - **Chat votes**: how chat answered yes/no questions.
 - Top chatters, most used words and most used emotes.
 
-The program writes the summary itself. It doesn't need an AI service, account or internet
-connection for this, and it costs nothing.
+The program writes the summary itself. It doesn't need an AI service, and it costs nothing.
+
+To sign out, click **Sign out**. Uninstalling the program also removes the sign-in.
 
 ## Past broadcasts
 

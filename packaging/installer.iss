@@ -41,8 +41,8 @@ Filename: "{app}\TwitchStreamSummary.exe"; Description: "Start Twitch Stream Sum
 
 [InstallDelete]
 ; A Claude API key saved by version 0.1.x, which used Claude for the summary.
-Type: filesandordirs; Name: "{userappdata}\TwitchStreamSummary"
+Type: files; Name: "{userappdata}\TwitchStreamSummary\settings.json"
 
 [UninstallDelete]
-; Settings. Saved chats in Documents\Twitch Stream Summary are kept.
+; The Twitch sign-in. Saved chats in Documents\Twitch Stream Summary are kept.
 Type: filesandordirs; Name: "{userappdata}\TwitchStreamSummary"

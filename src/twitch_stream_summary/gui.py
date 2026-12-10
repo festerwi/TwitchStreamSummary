@@ -1,7 +1,7 @@
 """A simple window for the program, used by the Windows .exe.
 
-Ask for a channel, confirm it's live, show chat as it arrives, and show the summary
-when the user stops.
+Sign in with Twitch first (required), then ask for a channel, confirm it's live, show chat and
+the viewer count as they arrive, and show the summary when the user stops.
 """
 
 from __future__ import annotations
@@ -11,14 +11,14 @@ import queue
 import sys
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
-from twitch_stream_summary import __version__
+from twitch_stream_summary import __version__, twitch_api
 from twitch_stream_summary.chat import ChatMessage, normalize_channel
 from twitch_stream_summary.cli import save_imported, session_folder, watch, write_summary
 from twitch_stream_summary.importer import load_chat_file
-from twitch_stream_summary.live import is_live
 
 APP_NAME = "Twitch Stream Summary"
 MAX_CHAT_LINES = 2000  # keep the window responsive on busy channels
@@ -37,6 +37,7 @@ class App:
         self.worker: threading.Thread | None = None
         self.count = 0
         self.close_when_done = False
+        self.sign_in_cancel: threading.Event | None = None
 
         root.title(f"{APP_NAME} {__version__}")
         root.geometry("820x600")
@@ -54,6 +55,7 @@ class App:
         self.start_button.pack(side="left")
         self.stop_button = ttk.Button(top, text="Stop and summarize", command=self.stop, state="disabled")
         self.stop_button.pack(side="left", padx=6)
+        self.sign_in_button = ttk.Button(top, text="Sign in with Twitch", command=self.sign_in)
 
         self.status_var = tk.StringVar(value="Type a channel name (for example: shroud) and click Start watching.")
         ttk.Label(root, textvariable=self.status_var, padding=(10, 0)).pack(fill="x")
@@ -65,11 +67,16 @@ class App:
         bottom.pack(fill="x")
         self.count_var = tk.StringVar(value="")
         ttk.Label(bottom, textvariable=self.count_var).pack(side="left")
+        self.viewers_var = tk.StringVar(value="")
+        ttk.Label(bottom, textvariable=self.viewers_var).pack(side="left", padx=12)
+        self.sign_out_button = ttk.Button(bottom, text="Sign out", command=self.sign_out)
+        self.sign_out_button.pack(side="right")
         self.import_button = ttk.Button(bottom, text="Import past broadcast...", command=self.import_file)
         self.import_button.pack(side="right", padx=6)
         ttk.Button(bottom, text="Open saved chats", command=self.open_folder).pack(side="right")
 
-        self.channel_entry.focus_set()
+        self.signed_in = False
+        self.show_signed_in(twitch_api.signed_in())
         root.after(100, self.poll)
 
     # ----- helpers -----
@@ -90,15 +97,79 @@ class App:
         self.text.configure(state="disabled")
 
     def set_busy(self, busy: bool, watching: bool = False) -> None:
-        state = "disabled" if busy else "normal"
+        state = "disabled" if busy or not self.signed_in else "normal"
         self.start_button.configure(state=state)
         self.channel_entry.configure(state=state)
         self.import_button.configure(state=state)
         self.stop_button.configure(state="normal" if watching else "disabled")
+        self.sign_out_button.configure(state="disabled" if busy or not self.signed_in else "normal")
 
     def run_in_background(self, target, *args) -> None:
         self.worker = threading.Thread(target=target, args=args, daemon=True)
         self.worker.start()
+
+    # ----- Twitch sign-in (required) -----
+
+    def show_signed_in(self, signed_in: bool) -> None:
+        self.signed_in = signed_in
+        if signed_in:
+            self.sign_in_button.pack_forget()
+            self.status_var.set("Type a channel name (for example: shroud) and click Start watching.")
+            self.set_busy(False)
+            self.channel_entry.focus_set()
+            return
+        self.set_busy(False)
+        self.sign_in_button.pack(side="right")
+        self.sign_in_button.configure(state="normal" if twitch_api.available() else "disabled")
+        if twitch_api.available():
+            self.status_var.set("Sign in with Twitch to start. Your password stays with Twitch.")
+            self.set_text(
+                "This program needs you to sign in with your Twitch account once. It uses the sign-in\n"
+                "only to read public stream information (whether a channel is live, its viewer count,\n"
+                "title and game). It can't chat or change anything on your account.\n\n"
+                "Click Sign in with Twitch to start."
+            )
+        else:
+            self.status_var.set("This copy of the program has no Twitch app set up, so it can't sign in.")
+
+    def sign_in(self) -> None:
+        self.sign_in_button.configure(state="disabled")
+        self.status_var.set("Asking Twitch for a sign-in code...")
+        self.sign_in_cancel = threading.Event()
+        self.run_in_background(self.sign_in_worker, self.sign_in_cancel)
+
+    def sign_in_worker(self, cancel: threading.Event) -> None:
+        try:
+            device = twitch_api.start_sign_in()
+            self.events.put(("sign_in_code", device))
+            ok = twitch_api.finish_sign_in(device, cancelled=cancel.is_set)
+        except (twitch_api.TwitchError, OSError) as e:
+            self.events.put(("sign_in_failed", f"Couldn't sign in: {e}"))
+            return
+        if ok:
+            self.events.put(("signed_in",))
+        elif not cancel.is_set():
+            self.events.put(("sign_in_failed", "Sign-in didn't finish. Click Sign in with Twitch to try again."))
+
+    def on_sign_in_code(self, device: dict) -> None:
+        url = device["verification_uri"]
+        self.set_text(
+            "Your browser should open Twitch's sign-in page. If it doesn't, go to:\n\n"
+            f"    {url}\n\n"
+            f"Check that Twitch shows this code, then click Activate / Authorize:\n\n"
+            f"    {device['user_code']}\n\n"
+            "This window continues by itself once you've approved it."
+        )
+        self.status_var.set("Waiting for you to approve the sign-in on Twitch...")
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+    def sign_out(self) -> None:
+        if messagebox.askyesno(APP_NAME, "Sign out of Twitch? You'll need to sign in again to use the program."):
+            twitch_api.sign_out()
+            self.show_signed_in(False)
 
     # ----- watching live chat -----
 
@@ -110,9 +181,21 @@ class App:
         self.channel_var.set(channel)
         self.set_busy(True)
         self.status_var.set(f"Checking whether {channel} is live...")
-        self.run_in_background(lambda: self.events.put(("live", channel, is_live(channel))))
+        self.run_in_background(self.check_live, channel)
 
-    def on_live_result(self, channel: str, live: bool | None) -> None:
+    def check_live(self, channel: str) -> None:
+        try:
+            info = twitch_api.stream_info(channel)
+        except twitch_api.SignInNeeded:
+            self.events.put(("signed_out",))
+            return
+        except twitch_api.TwitchError:
+            self.events.put(("live", channel, None))
+            return
+        self.events.put(("live", channel, info if info else False))
+
+    def on_live_result(self, channel: str, live: dict | bool | None) -> None:
+        """`live` is the stream's info when live, False when not live, None if the check failed."""
         if live is False:
             go = messagebox.askyesno(
                 APP_NAME,
@@ -131,13 +214,19 @@ class App:
             return
         self.begin_watching(channel, live)
 
-    def begin_watching(self, channel: str, live: bool | None) -> None:
+    def begin_watching(self, channel: str, live: dict | bool | None) -> None:
         folder = session_folder(output_folder(), channel)
         self.count = 0
         self.count_var.set("Messages: 0")
         self.set_text("")
         self.set_busy(True, watching=True)
-        state = "is live" if live else "isn't live"
+        if isinstance(live, dict):
+            self.show_stream(live)
+            title = f": {live['title']}" if live.get("title") else ""
+            state = f"is live{title}"
+        else:
+            self.viewers_var.set("")
+            state = "isn't live"
         self.status_var.set(f"{channel} {state}. Watching chat... Click Stop and summarize when you're done.")
         self.stop_event = threading.Event()
         self.run_in_background(self.watch_and_summarize, channel, folder, self.stop_event)
@@ -152,6 +241,7 @@ class App:
                 stop=stop,
                 on_message=lambda m: self.events.put(("message", m)),
                 on_error=lambda e: self.events.put(("error", f"Lost connection to Twitch chat: {e}")),
+                on_stream=lambda info: self.events.put(("stream", info)),
             )
             self.events.put(("summarizing", len(messages)))
             path = write_summary(folder, channel, messages)
@@ -210,6 +300,19 @@ class App:
                 kind, *data = self.events.get_nowait()
                 if kind == "live":
                     self.on_live_result(*data)
+                elif kind == "stream":
+                    self.show_stream(data[0])
+                elif kind == "sign_in_code":
+                    self.on_sign_in_code(data[0])
+                elif kind == "signed_in":
+                    self.set_text("Signed in with Twitch.")
+                    self.show_signed_in(True)
+                elif kind == "sign_in_failed":
+                    self.status_var.set(data[0])
+                    self.sign_in_button.configure(state="normal")
+                elif kind == "signed_out":
+                    messagebox.showinfo(APP_NAME, "Your Twitch sign-in expired. Please sign in again.")
+                    self.show_signed_in(False)
                 elif kind == "message":
                     msg: ChatMessage = data[0]
                     self.count += 1
@@ -233,6 +336,9 @@ class App:
             pass
         self.root.after(150, self.poll)
 
+    def show_stream(self, info: dict | None) -> None:
+        self.viewers_var.set(f"Viewers: {info['viewers']:,}" if info else "Viewers: offline")
+
     def show_summary(self, text: str, folder: Path) -> None:
         self.set_busy(False)
         self.stop_event = None
@@ -251,6 +357,8 @@ class App:
         os.startfile(folder)  # Windows only, like the .exe
 
     def on_close(self) -> None:
+        if self.sign_in_cancel:
+            self.sign_in_cancel.set()
         if self.stop_event and not self.stop_event.is_set():
             answer = messagebox.askyesnocancel(
                 APP_NAME,

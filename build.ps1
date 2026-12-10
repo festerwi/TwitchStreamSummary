@@ -21,6 +21,10 @@ if ($LASTEXITCODE) { throw "Installing build tools failed." }
 $version = & $python -c "import twitch_stream_summary; print(twitch_stream_summary.__version__)"
 Write-Host "Building version $version"
 
+# The program requires Twitch sign-in, so a copy without the Twitch app's Client ID is useless.
+$clientId = & $python -c "from twitch_stream_summary import twitch_api; print(twitch_api.CLIENT_ID)"
+if (-not $clientId) { throw "Set CLIENT_ID in src\twitch_stream_summary\twitch_api.py first (see README)." }
+
 Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 
 # Standalone Windows program (.exe)

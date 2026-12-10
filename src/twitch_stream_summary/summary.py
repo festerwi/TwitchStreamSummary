@@ -110,9 +110,27 @@ def split_words_and_emotes(
     return words, emotes
 
 
-def compute_stats(messages: list[ChatMessage], top: int = 10, channel: str | None = None) -> dict:
+def stream_stats(samples: list[dict]) -> dict | None:
+    """Peak and average viewers, plus the latest title and game, from samples saved while
+    watching."""
+    if not samples:
+        return None
+    peak = max(samples, key=lambda s: s["viewers"])
+    last = samples[-1]
+    return {
+        "title": last.get("title") or "",
+        "game": last.get("game") or "",
+        "peak": peak["viewers"],
+        "peak_time": peak["time"],
+        "average": round(sum(s["viewers"] for s in samples) / len(samples)),
+    }
+
+
+def compute_stats(
+    messages: list[ChatMessage], top: int = 10, channel: str | None = None, stream: list[dict] | None = None
+) -> dict:
     if not messages:
-        return {"count": 0}
+        return {"count": 0, "stream": stream_stats(stream or [])}
     people, bots = split_bots(messages, channel)
     kept = filter_messages(people)
     users = Counter(m.user for m in people)
@@ -137,6 +155,7 @@ def compute_stats(messages: list[ChatMessage], top: int = 10, channel: str | Non
         "top_emotes": emotes.most_common(top),
         "busiest_minute": busiest,
         "busiest_count": busiest_count,
+        "stream": stream_stats(stream or []),
         "written": build_summary(people, kept, known | KNOWN_EMOTES, busiest),
     }
 
@@ -149,12 +168,22 @@ def _fmt_duration(d: timedelta) -> str:
 
 
 def format_stats(channel: str, stats: dict) -> str:
+    stream = []
+    if stats.get("stream"):
+        s = stats["stream"]
+        if s["title"]:
+            stream.append(f"- **Stream:** {s['title']}" + (f" ({s['game']})" if s["game"] else ""))
+        stream.append(
+            f"- **Viewers:** peak {s['peak']:,} at {s['peak_time'].astimezone().strftime('%H:%M')},"
+            f" average {s['average']:,}"
+        )
     if not stats["count"]:
-        return f"# Chat summary: {channel}\n\nNo chat messages were captured.\n"
+        return "\n".join([f"# Chat summary: {channel}", "", *stream, "", "No chat messages were captured.", ""])
     local = lambda t: t.astimezone().strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731
     lines = [
         f"# Chat summary: {channel}",
         "",
+        *stream,
         f"- **Captured:** {local(stats['start'])} to {local(stats['end'])} ({_fmt_duration(stats['duration'])})",
         f"- **Messages:** {stats['count']}, {stats['kept']} used for the summary"
         f" ({stats['bots']} from bots, the channel's own account or repeated automated messages skipped;"

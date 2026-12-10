@@ -15,6 +15,7 @@ from pathlib import Path
 from twitch_stream_summary import __version__
 from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
 from twitch_stream_summary.importer import ImportedChat, load_chat_file
+from twitch_stream_summary import twitch_api
 from twitch_stream_summary.summary import compute_stats, format_stats
 
 
@@ -39,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="summarize a past broadcast's chat from a TwitchDownloader or chat-downloader JSON file",
     )
+    parser.add_argument("--sign-out", action="store_true", help="sign out of Twitch and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -72,8 +74,25 @@ def load_messages(folder: Path) -> list[ChatMessage]:
         return [ChatMessage.from_dict(json.loads(line)) for line in f if line.strip()]
 
 
+def load_stream_samples(folder: Path) -> list[dict]:
+    """Viewer count samples saved while watching (stream.jsonl), oldest first."""
+    path = folder / "stream.jsonl"
+    if not path.exists():
+        return []
+    samples = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+                samples.append({**d, "time": datetime.fromisoformat(d["time"])})
+            except (ValueError, KeyError):
+                continue
+    return samples
+
+
 def write_summary(folder: Path, channel: str, messages: list[ChatMessage]) -> Path:
-    text = format_stats(channel, compute_stats(messages, channel=channel))
+    stats = compute_stats(messages, channel=channel, stream=load_stream_samples(folder))
+    text = format_stats(channel, stats)
     path = folder / "summary.md"
     path.write_text(text, encoding="utf-8")
     return path
@@ -111,6 +130,8 @@ def watch(
     stop: threading.Event | None = None,
     on_message: Callable[[ChatMessage], None] | None = None,
     on_error: Callable[[Exception], None] | None = None,
+    on_stream: Callable[[dict | None], None] | None = None,
+    sample_seconds: float = 60,
 ) -> list[ChatMessage]:
     """Save chat until `stop` is set, Ctrl+C is pressed or `minutes` pass.
 
@@ -126,6 +147,10 @@ def watch(
     # Ctrl+C only sets the stop flag, which the loop checks at least once a second. On Windows,
     # letting it raise KeyboardInterrupt inside the chat loop can end the program before the
     # summary is written.
+    done = threading.Event()
+    threading.Thread(
+        target=record_stream, args=(channel, folder, done, on_stream, sample_seconds), daemon=True
+    ).start()
     in_main_thread = threading.current_thread() is threading.main_thread()
     if in_main_thread:
         previous_handler = signal.signal(signal.SIGINT, lambda signum, frame: stop.set())
@@ -155,11 +180,65 @@ def watch(
             else:
                 print(f"Lost connection to Twitch chat: {e}", file=sys.stderr)
         finally:
+            done.set()
             if in_main_thread:
                 signal.signal(signal.SIGINT, previous_handler)
     if not quiet:
         print(f"\nStopped. Captured {len(messages)} messages.")
     return messages
+
+
+def record_stream(
+    channel: str,
+    folder: Path,
+    done: threading.Event,
+    on_stream: Callable[[dict | None], None] | None = None,
+    every: float = 60,
+) -> None:
+    """Every `every` seconds until `done` is set, save the stream's viewer count, title and game
+    to stream.jsonl. Samples are only saved while the channel is live."""
+    while not done.is_set():
+        try:
+            info = twitch_api.stream_info(channel)
+        except twitch_api.TwitchError:
+            info = None  # sign-in expired or Twitch unreachable: try again next time
+        else:
+            if info is not None:
+                sample = {"time": datetime.now().astimezone().isoformat(), **info}
+                with (folder / "stream.jsonl").open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(sample, ensure_ascii=False) + "\n")
+            if on_stream:
+                on_stream(info)
+        done.wait(every)
+
+
+def console_sign_in() -> bool:
+    """Make sure the user is signed in to Twitch, walking them through it if needed."""
+    if not twitch_api.available():
+        print("This copy of the program has no Twitch app set up (see README).", file=sys.stderr)
+        return False
+    if twitch_api.signed_in():
+        return True
+    try:
+        device = twitch_api.start_sign_in()
+    except (twitch_api.TwitchError, OSError) as e:
+        print(f"Couldn't start Twitch sign-in: {e}", file=sys.stderr)
+        return False
+    print("Sign in with Twitch to use this program (read-only; your password stays with Twitch).")
+    print(f"Open {device['verification_uri']} and enter the code {device['user_code']}")
+    try:
+        import webbrowser
+
+        webbrowser.open(device["verification_uri"])
+    except Exception:
+        pass
+    print("Waiting for you to approve it on Twitch... (Ctrl+C to cancel)")
+    try:
+        ok = twitch_api.finish_sign_in(device)
+    except KeyboardInterrupt:
+        ok = False
+    print("Signed in." if ok else "Sign-in didn't finish.", file=sys.stdout if ok else sys.stderr)
+    return ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -168,6 +247,13 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+
+    if args.sign_out:
+        twitch_api.sign_out()
+        print("Signed out of Twitch.")
+        return 0
+    if not console_sign_in():
+        return 1
 
     if args.summarize:
         folder = Path(args.summarize)
@@ -188,6 +274,15 @@ def main(argv: list[str] | None = None) -> int:
         if not channel:
             print("No channel given.", file=sys.stderr)
             return 1
+        try:
+            info = twitch_api.stream_info(channel)
+        except twitch_api.TwitchError as e:
+            print(f"Couldn't check whether {channel} is live: {e}", file=sys.stderr)
+        else:
+            if info:
+                print(f"{channel} is live with {info['viewers']:,} viewers: {info['title']}")
+            else:
+                print(f"{channel} isn't live right now (or there's no channel with that name). Watching chat anyway.")
         folder = session_folder(Path(args.out), channel)
         messages = watch(channel, folder, args.minutes, args.quiet)
 
