@@ -35,6 +35,8 @@ If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSu
    twitch.tv shows their combined "Total Viewers", which will be higher. Twitch also updates
    the count every few minutes, so it can lag a little behind the site.
 5. When you're done, click **Stop and summarize**. The summary appears in the window.
+   If the channel was live, watching also stops by itself when the streamer raids another
+   channel, or when the stream has been offline for 3 minutes (a short drop doesn't count).
 
 Sessions are saved in `Documents\Twitch Stream Summary\<channel>\<date and time>`. Click
 **Open saved chats** to go there. Each session has:
@@ -46,7 +48,8 @@ If you close the window while watching, it asks whether to write the summary fir
 
 ## What the summary shows
 
-- The stream's title and game, and its peak and average viewers while you watched.
+- The stream's title and game, its peak and average viewers while you watched, and who the
+  streamer raided at the end.
 - **Overview** and **Main topics**: what several people in chat talked about, with real quotes.
 - **Busiest moments**: when chat suddenly got much busier, and what it was saying.
 - Top chatters, most used words and most used emotes.

@@ -25,6 +25,8 @@ CLIENT_ID = "hau61bfy3woebb35lozn9q65abndun"
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 STREAMS_URL = "https://api.twitch.tv/helix/streams"
+USERS_URL = "https://api.twitch.tv/helix/users"
+SUBSCRIPTIONS_URL = "https://api.twitch.tv/helix/eventsub/subscriptions"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 SCOPES = ""  # reading public stream info needs no extra permissions
 
@@ -73,10 +75,15 @@ def signed_in() -> bool:
 
 
 def _request(method: str, url: str, form: dict | None = None, headers: dict | None = None,
-             timeout: float = 15) -> tuple[int, dict]:
+             timeout: float = 15, json_body: dict | None = None) -> tuple[int, dict]:
     """Send a request and return (HTTP status, JSON body). Tests replace this."""
-    data = urllib.parse.urlencode(form).encode() if form is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    headers = dict(headers or {})
+    if json_body is not None:
+        data = json.dumps(json_body).encode()
+        headers["Content-Type"] = "application/json"
+    else:
+        data = urllib.parse.urlencode(form).encode() if form is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -153,37 +160,70 @@ def _refresh(login: dict) -> dict:
     return new
 
 
-def stream_info(channel: str) -> dict | None:
-    """The channel's live stream: viewers, title, game and started_at. None when it isn't live
-    (or there's no such channel).
+def _api(method: str, url: str, json_body: dict | None = None) -> tuple[int, dict]:
+    """Call the Twitch API as the signed-in user, refreshing the sign-in when it expires.
 
-    Raises SignInNeeded when not signed in, TwitchError for other failures.
+    Raises SignInNeeded when not signed in, TwitchError when Twitch can't be reached.
     """
     login = load_login()
     if not available() or login is None:
         raise SignInNeeded("Not signed in to Twitch.")
     if login.get("expires_at", 0) - time.time() < 60:
         login = _refresh(login)
-    url = f"{STREAMS_URL}?{urllib.parse.urlencode({'user_login': channel})}"
     for attempt in range(2):
         headers = {"Client-Id": client_id(), "Authorization": f"Bearer {login['access_token']}"}
         try:
-            status, body = _request("GET", url, headers=headers)
+            status, body = _request(method, url, headers=headers, json_body=json_body)
         except (urllib.error.URLError, OSError) as e:
             raise TwitchError(f"Couldn't reach Twitch: {e}") from e
         if status == 401 and attempt == 0:
             login = _refresh(login)
             continue
-        if status != 200:
-            raise TwitchError(body.get("message") or f"Twitch answered {status}")
-        streams = body.get("data") or []
-        if not streams:
-            return None
-        s = streams[0]
-        return {
-            "viewers": int(s.get("viewer_count") or 0),
-            "title": s.get("title") or "",
-            "game": s.get("game_name") or "",
-            "started_at": s.get("started_at") or "",
-        }
+        return status, body
     raise SignInNeeded("Twitch sign-in expired. Sign in again.")
+
+
+def stream_info(channel: str) -> dict | None:
+    """The channel's live stream: viewers, title, game and started_at. None when it isn't live
+    (or there's no such channel).
+
+    Raises SignInNeeded when not signed in, TwitchError for other failures.
+    """
+    status, body = _api("GET", f"{STREAMS_URL}?{urllib.parse.urlencode({'user_login': channel})}")
+    if status != 200:
+        raise TwitchError(body.get("message") or f"Twitch answered {status}")
+    streams = body.get("data") or []
+    if not streams:
+        return None
+    s = streams[0]
+    return {
+        "viewers": int(s.get("viewer_count") or 0),
+        "title": s.get("title") or "",
+        "game": s.get("game_name") or "",
+        "started_at": s.get("started_at") or "",
+    }
+
+
+def user_id(channel: str) -> str | None:
+    """The channel's numeric Twitch ID, or None if there's no such channel."""
+    status, body = _api("GET", f"{USERS_URL}?{urllib.parse.urlencode({'login': channel})}")
+    if status != 200:
+        raise TwitchError(body.get("message") or f"Twitch answered {status}")
+    users = body.get("data") or []
+    return users[0]["id"] if users else None
+
+
+def subscribe_raids(broadcaster_id: str, session_id: str) -> None:
+    """Ask Twitch to send this EventSub WebSocket session the channel's outgoing raids."""
+    status, body = _api(
+        "POST",
+        SUBSCRIPTIONS_URL,
+        json_body={
+            "type": "channel.raid",
+            "version": "1",
+            "condition": {"from_broadcaster_user_id": broadcaster_id},
+            "transport": {"method": "websocket", "session_id": session_id},
+        },
+    )
+    if status not in (202, 409):  # 409: already subscribed on this session
+        raise TwitchError(body.get("message") or f"Twitch answered {status}")

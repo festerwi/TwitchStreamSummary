@@ -40,7 +40,7 @@ def pump(app, until, timeout=5.0):
     raise AssertionError("timed out waiting for the window")
 
 
-def fake_watch(channel, folder, minutes, quiet, stop, on_message, on_error, on_stream):
+def fake_watch(channel, folder, minutes, quiet, stop, on_message, on_error, on_stream, **kwargs):
     on_stream({"viewers": 4321})
     messages = [msg("hello everyone in chat", "a"), msg("great stream today", "b", 1)]
     for m in messages:

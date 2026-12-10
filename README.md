@@ -7,6 +7,9 @@ main ideas chat talked about.
   approves it on twitch.tv, and the program never sees their password). The sign-in is used
   with Twitch's official API to check whether a channel is live and to record its viewer count,
   title and game every minute while watching. Chat itself is read anonymously.
+- Auto-stop: when a channel that was live raids out (Twitch EventSub `channel.raid`, over a
+  WebSocket) or has been offline for 3 minutes, watching stops and the summary is written. The
+  summary says who was raided. `--keep-watching` turns this off.
 - Each session is saved in its own timestamped folder.
 - Past broadcasts: import chat downloaded with TwitchDownloader or chat-downloader.
 - The summary skips one-word messages (emotes, "lol", "W"…) except **yes**, **no** and **maybe**.
@@ -53,6 +56,7 @@ Other options:
 ```powershell
 twitch-stream-summary shroud               # skip the prompt
 twitch-stream-summary --sign-out           # forget the Twitch sign-in
+twitch-stream-summary shroud --keep-watching  # don't stop by itself when the stream ends
 twitch-stream-summary shroud --minutes 30  # stop by itself after 30 minutes
 twitch-stream-summary shroud --quiet       # don't print chat while watching
 twitch-stream-summary --summarize chats\shroud\2026-12-10_20-00-00   # redo a summary

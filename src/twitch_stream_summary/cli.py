@@ -15,8 +15,12 @@ from pathlib import Path
 from twitch_stream_summary import __version__
 from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
 from twitch_stream_summary.importer import ImportedChat, load_chat_file
-from twitch_stream_summary import twitch_api
+from twitch_stream_summary import raids, twitch_api
 from twitch_stream_summary.summary import compute_stats, format_stats
+
+
+# Stop watching once a stream that was live has been offline this long.
+OFFLINE_MINUTES = 3
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +32,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("channel", nargs="?", help="channel to watch (asked for if left out)")
     parser.add_argument("--minutes", type=float, help="stop automatically after this many minutes")
     parser.add_argument("--out", default="chats", help="folder that session folders go in (default: chats)")
+    parser.add_argument(
+        "--keep-watching",
+        action="store_true",
+        help=f"don't stop by itself when the stream has been offline for {OFFLINE_MINUTES} minutes",
+    )
     parser.add_argument("--quiet", action="store_true", help="don't print chat messages as they arrive")
     parser.add_argument(
         "--summarize",
@@ -90,8 +99,17 @@ def load_stream_samples(folder: Path) -> list[dict]:
     return samples
 
 
+def load_raid(folder: Path) -> dict | None:
+    try:
+        raid = json.loads((folder / "raid.json").read_text(encoding="utf-8"))
+        return {**raid, "time": datetime.fromisoformat(raid["time"])}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def write_summary(folder: Path, channel: str, messages: list[ChatMessage]) -> Path:
     stats = compute_stats(messages, channel=channel, stream=load_stream_samples(folder))
+    stats["raid"] = load_raid(folder)
     text = format_stats(channel, stats)
     path = folder / "summary.md"
     path.write_text(text, encoding="utf-8")
@@ -132,6 +150,8 @@ def watch(
     on_error: Callable[[Exception], None] | None = None,
     on_stream: Callable[[dict | None], None] | None = None,
     sample_seconds: float = 60,
+    offline_minutes: float | None = OFFLINE_MINUTES,
+    on_stream_end: Callable[[str], None] | None = None,
 ) -> list[ChatMessage]:
     """Save chat until `stop` is set, Ctrl+C is pressed or `minutes` pass.
 
@@ -149,8 +169,29 @@ def watch(
     # summary is written.
     done = threading.Event()
     threading.Thread(
-        target=record_stream, args=(channel, folder, done, on_stream, sample_seconds), daemon=True
+        target=record_stream,
+        args=(channel, folder, done, on_stream, sample_seconds),
+        kwargs={
+            "stop": stop,
+            "offline_after": offline_minutes * 60 if offline_minutes else None,
+            "on_end": on_stream_end,
+        },
+        daemon=True,
     ).start()
+    if offline_minutes:
+        # Stop right away when the channel raids out: the stream is over.
+        def on_raid(event: dict) -> None:
+            raid = {
+                "time": datetime.now().astimezone().isoformat(),
+                "to": event.get("to_broadcaster_user_name") or event.get("to_broadcaster_user_login") or "",
+                "viewers": event.get("viewers"),
+            }
+            (folder / "raid.json").write_text(json.dumps(raid, ensure_ascii=False), encoding="utf-8")
+            if on_stream_end:
+                on_stream_end(f"{channel} raided {raid['to']}")
+            stop.set()
+
+        threading.Thread(target=raids.watch_raids, args=(channel, done, on_raid), daemon=True).start()
     in_main_thread = threading.current_thread() is threading.main_thread()
     if in_main_thread:
         previous_handler = signal.signal(signal.SIGINT, lambda signum, frame: stop.set())
@@ -194,15 +235,35 @@ def record_stream(
     done: threading.Event,
     on_stream: Callable[[dict | None], None] | None = None,
     every: float = 60,
+    stop: threading.Event | None = None,
+    offline_after: float | None = None,
+    on_end: Callable[[str], None] | None = None,
 ) -> None:
     """Every `every` seconds until `done` is set, save the stream's viewer count, title and game
-    to stream.jsonl. Samples are only saved while the channel is live."""
+    to stream.jsonl. Samples are only saved while the channel is live.
+
+    Auto-stop: once the stream has been live and then stays offline for `offline_after`
+    seconds, call `on_end` and set `stop`. The wait lets a stream that drops briefly come back
+    without ending the session. Failed checks (no internet) don't count as offline.
+    """
+    seen_live = False
+    offline_since: float | None = None
     while not done.is_set():
         try:
             info = twitch_api.stream_info(channel)
         except twitch_api.TwitchError:
             info = None  # sign-in expired or Twitch unreachable: try again next time
         else:
+            if info is not None:
+                seen_live = True
+                offline_since = None
+            elif seen_live and offline_after is not None and stop is not None:
+                offline_since = offline_since or time.monotonic()
+                if time.monotonic() - offline_since >= offline_after:
+                    if on_end:
+                        on_end(f"the stream has been offline for {offline_after / 60:g} minutes")
+                    stop.set()
+                    return
             if info is not None:
                 sample = {"time": datetime.now().astimezone().isoformat(), **info}
                 with (folder / "stream.jsonl").open("a", encoding="utf-8") as f:
@@ -284,7 +345,14 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"{channel} isn't live right now (or there's no channel with that name). Watching chat anyway.")
         folder = session_folder(Path(args.out), channel)
-        messages = watch(channel, folder, args.minutes, args.quiet)
+        messages = watch(
+            channel,
+            folder,
+            args.minutes,
+            args.quiet,
+            offline_minutes=None if args.keep_watching else OFFLINE_MINUTES,
+            on_stream_end=lambda reason: print(f"\nEnding the session: {reason}."),
+        )
 
     path = write_summary(folder, channel, messages)
     print()

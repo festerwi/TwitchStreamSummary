@@ -177,6 +177,10 @@ def format_stats(channel: str, stats: dict) -> str:
             f"- **Viewers on this channel:** peak {s['peak']:,} at {s['peak_time'].astimezone().strftime('%H:%M')},"
             f" average {s['average']:,} (channels streaming together are counted separately)"
         )
+    if stats.get("raid"):
+        r = stats["raid"]
+        viewers = f" with {r['viewers']:,} viewers" if r.get("viewers") else ""
+        stream.append(f"- **Ended with a raid:** to {r['to']}{viewers} at {r['time'].astimezone().strftime('%H:%M')}")
     if not stats["count"]:
         return "\n".join([f"# Chat summary: {channel}", "", *stream, "", "No chat messages were captured.", ""])
     local = lambda t: t.astimezone().strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731

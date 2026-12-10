@@ -17,7 +17,7 @@ from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 from twitch_stream_summary import __version__, twitch_api
 from twitch_stream_summary.chat import ChatMessage, normalize_channel
-from twitch_stream_summary.cli import save_imported, session_folder, watch, write_summary
+from twitch_stream_summary.cli import OFFLINE_MINUTES, save_imported, session_folder, watch, write_summary
 from twitch_stream_summary.importer import load_chat_file
 
 APP_NAME = "Twitch Stream Summary"
@@ -38,6 +38,7 @@ class App:
         self.count = 0
         self.close_when_done = False
         self.sign_in_cancel: threading.Event | None = None
+        self.stream_ended = False
 
         root.title(f"{APP_NAME} {__version__}")
         root.geometry("820x600")
@@ -227,7 +228,15 @@ class App:
         else:
             self.viewers_var.set("")
             state = "isn't live"
-        self.status_var.set(f"{channel} {state}. Watching chat... Click Stop and summarize when you're done.")
+        self.stream_ended = False
+        self.status_var.set(
+            f"{channel} {state}. Watching chat... Click Stop and summarize when you're done"
+            + (
+                f", or it stops by itself when the channel raids out or {OFFLINE_MINUTES} minutes after the stream ends."
+                if live
+                else "."
+            )
+        )
         self.stop_event = threading.Event()
         self.run_in_background(self.watch_and_summarize, channel, folder, self.stop_event)
 
@@ -242,6 +251,7 @@ class App:
                 on_message=lambda m: self.events.put(("message", m)),
                 on_error=lambda e: self.events.put(("error", f"Lost connection to Twitch chat: {e}")),
                 on_stream=lambda info: self.events.put(("stream", info)),
+                on_stream_end=lambda reason: self.events.put(("stream_ended", reason)),
             )
             self.events.put(("summarizing", len(messages)))
             path = write_summary(folder, channel, messages)
@@ -302,6 +312,11 @@ class App:
                     self.on_live_result(*data)
                 elif kind == "stream":
                     self.show_stream(data[0])
+                elif kind == "stream_ended":
+                    self.stream_ended = True
+                    self.stop_button.configure(state="disabled")
+                    self.stream_ended = data[0]
+                    self.status_var.set(f"Watching stopped: {data[0]}. Writing the summary...")
                 elif kind == "sign_in_code":
                     self.on_sign_in_code(data[0])
                 elif kind == "signed_in":
@@ -321,9 +336,8 @@ class App:
                 elif kind == "error":
                     self.status_var.set(data[0] + " Click Stop and summarize to finish.")
                 elif kind == "summarizing":
-                    self.status_var.set(
-                        f"Stopped after {data[0]} messages. Writing the summary..."
-                    )
+                    if not self.stream_ended:
+                        self.status_var.set(f"Stopped after {data[0]} messages. Writing the summary...")
                 elif kind == "summary":
                     self.show_summary(*data)
                 elif kind == "failed":
@@ -347,6 +361,8 @@ class App:
         self.set_text(text)
         self.text.see("1.0")
         note = f"Summary saved in {folder}"
+        if self.stream_ended:
+            note = f"Stopped because {self.stream_ended}.  " + note
         self.status_var.set(note)
         if self.close_when_done:
             self.root.destroy()
