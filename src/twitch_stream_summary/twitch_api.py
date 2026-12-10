@@ -20,7 +20,7 @@ from pathlib import Path
 
 # The Client ID of the Twitch app registered for this program (Client Type: Public).
 # TWITCH_CLIENT_ID in the environment overrides it, e.g. for testing another app.
-CLIENT_ID = ""
+CLIENT_ID = "hau61bfy3woebb35lozn9q65abndun"
 
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"

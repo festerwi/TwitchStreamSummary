@@ -24,8 +24,6 @@ main ideas chat talked about.
     used, with two real quotes each and when they came up.
   - **Busiest moments**: minutes when chat was at least twice its usual pace, and what chat was
     saying then.
-  - **Chat votes**: bursts of yes/no/maybe answers, counted once per person, with the chat
-    question they answered when there was one.
   - Statistics: message counts, top chatters, most used words and emotes, busiest minute.
 
 ## Requirements
@@ -113,7 +111,7 @@ Each session folder holds:
 |---|---|
 | `chat.txt` | every message, one per line: `[20:01:15] user: message` |
 | `chat.jsonl` | the same messages as JSON, used by `--summarize` |
-| `summary.md` | the summary: overview, main topics, busiest moments, votes and statistics |
+| `summary.md` | the summary: overview, main topics, busiest moments and statistics |
 
 Messages are written as they arrive, so the chat is kept even if the program is closed abruptly.
 

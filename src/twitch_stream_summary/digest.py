@@ -1,7 +1,7 @@
 """A written summary of chat built from the messages themselves, with no AI.
 
-It finds what several people talked about (main topics, with real quotes), when chat got much
-busier than usual (busiest moments), and how chat answered yes/no/maybe questions (votes).
+It finds what several people talked about (main topics, with real quotes) and when chat got
+much busier than usual (busiest moments).
 """
 
 from __future__ import annotations
@@ -38,9 +38,7 @@ TOPIC_STOPWORDS = set(
 
 MAX_TOPICS = 6
 MAX_MOMENTS = 3
-MAX_VOTES = 5
 QUOTE_LENGTH = 140
-VOTE_WORDS = {"yes", "no", "maybe"}
 
 
 def _local(t: datetime) -> str:
@@ -177,61 +175,16 @@ def find_busy_moments(messages: list[ChatMessage], emotes: set[str]) -> list[dic
     return sorted(moments, key=lambda m: m["time"])
 
 
-def _vote_word(text: str) -> str | None:
-    words = text.split()
-    if len(words) != 1:
-        return None
-    w = words[0].strip(".,!?;:'\"").lower()
-    return w if w in VOTE_WORDS else None
-
-
-def find_votes(messages: list[ChatMessage]) -> list[dict]:
-    """Bursts of yes/no/maybe answers, with the chat question they answered if there was one."""
-    answers = [(m, _vote_word(m.text)) for m in messages]
-    answers = [(m, w) for m, w in answers if w]
-    groups: list[list[tuple[ChatMessage, str]]] = []
-    for m, w in answers:
-        if groups and (m.time - groups[-1][-1][0].time).total_seconds() <= 60:
-            groups[-1].append((m, w))
-        else:
-            groups.append([(m, w)])
-
-    votes = []
-    for group in groups:
-        voters: dict[str, str] = {}
-        for m, w in group:
-            voters[m.user.lower()] = w  # count each person once, using their last answer
-        if len(voters) < 3:
-            continue
-        first = group[0][0].time
-        questions = [
-            m
-            for m in messages
-            if m.text.rstrip().endswith("?")
-            and timedelta(0) <= first - m.time <= timedelta(seconds=120)
-        ]
-        votes.append(
-            {
-                "time": first,
-                "question": questions[-1] if questions else None,
-                "counts": Counter(voters.values()),
-            }
-        )
-    votes.sort(key=lambda v: -sum(v["counts"].values()))
-    return sorted(votes[:MAX_VOTES], key=lambda v: v["time"])
-
-
 def build_summary(
     people: list[ChatMessage], kept: list[ChatMessage], emotes: set[str], busiest: datetime | None
 ) -> list[str]:
     """Markdown lines for the written part of the summary.
 
     `people` is chat without bots (used for activity), `kept` is the same without one-word
-    messages except yes/no/maybe (used for topics and votes).
+    messages except yes/no/maybe (used for topics).
     """
     topics = find_topics(kept, emotes)
     moments = find_busy_moments(people, emotes)
-    votes = find_votes(kept)
 
     lines = ["## Overview", ""]
     if topics:
@@ -244,9 +197,6 @@ def build_summary(
         lines.append(f"Chat was busiest around {', '.join(_local(m['time']) for m in moments)}.")
     elif busiest:
         lines.append(f"Chat was busiest around {_local(busiest)}.")
-    if votes:
-        n = len(votes)
-        lines.append(f"Chat answered {n} yes/no question{'s' if n > 1 else ''}.")
     lines.append("")
 
     lines += ["## Main topics", ""]
@@ -271,14 +221,4 @@ def build_summary(
             lines.append(line)
         lines.append("")
 
-    if votes:
-        lines += ["## Chat votes", ""]
-        for v in votes:
-            counts = ", ".join(f"{w} {v['counts'][w]}" for w in ("yes", "no", "maybe") if v["counts"][w])
-            if v["question"]:
-                q = v["question"]
-                lines.append(f'- **{_local(v["time"])}** {q.user} asked "{" ".join(q.text.split())}": {counts}')
-            else:
-                lines.append(f"- **{_local(v['time'])}** chat answered a question (probably asked on stream): {counts}")
-        lines.append("")
     return lines

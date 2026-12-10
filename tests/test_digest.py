@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from twitch_stream_summary.chat import ChatMessage
-from twitch_stream_summary.digest import find_busy_moments, find_topics, find_votes
+from twitch_stream_summary.digest import find_busy_moments, find_topics
 from twitch_stream_summary.summary import compute_stats, format_stats
 
 T0 = datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc)
@@ -41,21 +41,6 @@ def test_busy_moment_found():
     assert len(moments) == 1
     assert moments[0]["count"] >= 12
     assert "clutch" in moments[0]["said"]
-
-
-def test_votes_with_question():
-    messages = [
-        msg(0, "asker", "should she play another round?"),
-        msg(10, "a", "yes"),
-        msg(12, "b", "YES!"),
-        msg(14, "c", "no"),
-        msg(15, "a", "yes"),  # counted once
-        msg(16, "d", "maybe"),
-    ]
-    votes = find_votes(messages)
-    assert len(votes) == 1
-    assert votes[0]["question"].user == "asker"
-    assert votes[0]["counts"] == {"yes": 2, "no": 1, "maybe": 1}
 
 
 def test_summary_has_written_part_and_stats():

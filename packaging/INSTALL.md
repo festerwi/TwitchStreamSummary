@@ -1,7 +1,7 @@
 # Twitch Stream Summary
 
 Watches a Twitch channel's chat, saves every message, and when you stop it writes a summary:
-the main topics chat talked about, the busiest moments, chat votes, top chatters, most used
+the main topics chat talked about, the busiest moments, top chatters, most used
 words and emotes.
 Chat bots and one-word messages are left out of the summary. You need a Twitch account to sign in.
 
@@ -46,7 +46,6 @@ If you close the window while watching, it asks whether to write the summary fir
 - The stream's title and game, and its peak and average viewers while you watched.
 - **Overview** and **Main topics**: what several people in chat talked about, with real quotes.
 - **Busiest moments**: when chat suddenly got much busier, and what it was saying.
-- **Chat votes**: how chat answered yes/no questions.
 - Top chatters, most used words and most used emotes.
 
 The program writes the summary itself. It doesn't need an AI service, and it costs nothing.
