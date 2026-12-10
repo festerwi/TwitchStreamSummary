@@ -136,3 +136,20 @@ def test_sign_in_problem_stops_raid_watch_quietly(fake_twitch):
     errors = []
     eventsub.watch_events("chan", threading.Event(), lambda e: None, on_error=errors.append)
     assert isinstance(errors[0], twitch_api.SignInNeeded)
+
+
+def test_checks_every_30_seconds_until_live_then_every_minute(fake_twitch, tmp_path, monkeypatch):
+    waits = []
+    done = threading.Event()
+
+    def fake_wait(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:
+            fake_twitch.streams["chan"] = live()  # goes live
+        if len(waits) == 4:
+            done.set()
+        return done.is_set()
+
+    monkeypatch.setattr(done, "wait", fake_wait)
+    cli.record_stream("chan", tmp_path, done)
+    assert waits == [30, 30, 60, 60]

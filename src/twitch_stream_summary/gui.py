@@ -52,13 +52,13 @@ class App:
         self.channel_entry = ttk.Entry(top, textvariable=self.channel_var, width=30)
         self.channel_entry.pack(side="left", padx=6)
         self.channel_entry.bind("<Return>", lambda e: self.start())
-        self.start_button = ttk.Button(top, text="Start watching", command=self.start)
+        self.start_button = ttk.Button(top, text="Monitor", command=self.start)
         self.start_button.pack(side="left")
         self.stop_button = ttk.Button(top, text="Stop and summarize", command=self.stop, state="disabled")
         self.stop_button.pack(side="left", padx=6)
         self.sign_in_button = ttk.Button(top, text="Sign in with Twitch", command=self.sign_in)
 
-        self.status_var = tk.StringVar(value="Type a channel name (for example: shroud) and click Start watching.")
+        self.status_var = tk.StringVar(value="Type a channel name (for example: shroud) and click Monitor.")
         ttk.Label(root, textvariable=self.status_var, padding=(10, 0)).pack(fill="x")
 
         self.text = scrolledtext.ScrolledText(root, wrap="word", state="disabled", font=("Segoe UI", 10))
@@ -115,7 +115,7 @@ class App:
         self.signed_in = signed_in
         if signed_in:
             self.sign_in_button.pack_forget()
-            self.status_var.set("Type a channel name (for example: shroud) and click Start watching.")
+            self.status_var.set("Type a channel name (for example: shroud) and click Monitor.")
             self.set_busy(False)
             self.channel_entry.focus_set()
             return
@@ -211,7 +211,7 @@ class App:
             go = True
         if not go:
             self.set_busy(False)
-            self.status_var.set("Type a channel name and click Start watching.")
+            self.status_var.set("Type a channel name and click Monitor.")
             return
         self.begin_watching(channel, live)
 

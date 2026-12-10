@@ -27,7 +27,8 @@ If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSu
    viewer count, title and game). It can't chat or change anything on your account. The
    sign-in lasts about a month; after that the program asks you to sign in again.
 2. Type the Twitch channel you want to watch (for example `shroud`, or paste the channel's
-   link) and click **Start watching**.
+   link) and click **Monitor**. You can do this before the stream starts:
+   the program checks every 30 seconds whether it has gone live.
 3. The program checks whether the channel is live. If it isn't, it asks whether to watch the
    chat anyway.
 4. Chat appears in the window as it comes in (subs, gifts, cheers and raids are marked

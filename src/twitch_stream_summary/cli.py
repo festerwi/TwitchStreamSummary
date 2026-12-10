@@ -21,6 +21,9 @@ from twitch_stream_summary.summary import build_timeline, compute_stats, format_
 
 # Stop watching once a stream that was live has been offline this long.
 OFFLINE_MINUTES = 3
+# How often to check the stream: more often while waiting for it to start.
+START_CHECK_SECONDS = 30
+LIVE_CHECK_SECONDS = 60
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -183,7 +186,7 @@ def watch(
     on_message: Callable[[ChatMessage], None] | None = None,
     on_error: Callable[[Exception], None] | None = None,
     on_stream: Callable[[dict | None], None] | None = None,
-    sample_seconds: float = 60,
+    sample_seconds: float = LIVE_CHECK_SECONDS,
     offline_minutes: float | None = OFFLINE_MINUTES,
     on_stream_end: Callable[[str], None] | None = None,
     on_event: Callable[[ChatEvent], None] | None = None,
@@ -291,13 +294,15 @@ def record_stream(
     folder: Path,
     done: threading.Event,
     on_stream: Callable[[dict | None], None] | None = None,
-    every: float = 60,
+    every: float = LIVE_CHECK_SECONDS,
     stop: threading.Event | None = None,
     offline_after: float | None = None,
     on_end: Callable[[str], None] | None = None,
+    start_every: float = START_CHECK_SECONDS,
 ) -> None:
     """Every `every` seconds until `done` is set, save the stream's viewer count, title and game
-    to stream.jsonl. Samples are only saved while the channel is live.
+    to stream.jsonl. Samples are only saved while the channel is live. Until the stream has been
+    live, it checks every `start_every` seconds instead, to notice the start sooner.
 
     Auto-stop: once the stream has been live and then stays offline for `offline_after`
     seconds, call `on_end` and set `stop`. The wait lets a stream that drops briefly come back
@@ -327,7 +332,7 @@ def record_stream(
                     f.write(json.dumps(sample, ensure_ascii=False) + "\n")
             if on_stream:
                 on_stream(info)
-        done.wait(every)
+        done.wait(every if seen_live else min(every, start_every))
 
 
 def console_sign_in() -> bool:
