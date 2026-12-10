@@ -6,11 +6,17 @@ Chat bots and one-word messages are left out of the summary. No Twitch account i
 
 ## Install
 
-1. Unzip the folder anywhere, for example to your Documents.
-2. Double-click **TwitchStreamSummary.exe**.
+1. Double-click **TwitchStreamSummarySetup.exe** and follow the steps. No administrator rights
+   are needed, and nothing else has to be installed.
+2. Start it from the Start menu or the desktop shortcut.
 
 Windows may show "Windows protected your PC", because the program isn't signed by a known
 publisher. Click **More info**, then **Run anyway**.
+
+To remove it, use Windows Settings > Apps > Installed apps > Twitch Stream Summary > Uninstall.
+Your saved chats in Documents stay; the saved Claude API key is removed.
+
+If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSummary.exe**.
 
 ## Use
 

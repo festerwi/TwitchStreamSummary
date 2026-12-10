@@ -112,20 +112,30 @@ Messages are written as they arrive, so the chat is kept even if the program is 
 
 ## Sharing it (Windows program)
 
-To make a standalone program for people who don't have Python:
+To make the Windows program for people who don't have Python:
 
 ```powershell
+winget install JRSoftware.InnoSetup   # once, for the installer
 .\build.ps1
 ```
 
-This creates `dist\TwitchStreamSummary-<version>-windows.zip` with `TwitchStreamSummary.exe` and
-a short guide for them ([packaging/INSTALL.md](packaging/INSTALL.md)). They unzip it and
-double-click the .exe, which opens a window: type a channel, it checks the channel is live,
-shows chat as it arrives, and shows the summary when they click **Stop and summarize**. Sessions
-are saved in `Documents\Twitch Stream Summary`, and a Claude API key can be entered in the
-window. The window is also available from Python as `twitch-stream-summary-gui`. The program isn't signed, so Windows shows a "Windows protected your PC"
-warning the first time; the guide explains clicking **More info > Run anyway**. Each person needs
-their own Claude API key for the written summary.
+This creates in `dist\`:
+
+- `TwitchStreamSummarySetup-<version>.exe`: an installer. It installs for the current user (no
+  administrator rights), adds Start menu and desktop shortcuts, and can be uninstalled from
+  Windows' Installed apps. Uninstalling keeps saved chats and removes the saved Claude API key.
+- `TwitchStreamSummary-<version>-windows.zip`: the same program to run without installing.
+
+Python and everything else the program needs are packed into the .exe. It opens a window: type
+a channel, it checks the channel is live, shows chat as it arrives, and shows the summary when
+they click **Stop and summarize**. Sessions are saved in `Documents\Twitch Stream Summary`, and a
+Claude API key can be entered in the window. The guide included for them is
+[packaging/INSTALL.md](packaging/INSTALL.md). The program isn't signed, so Windows shows a
+"Windows protected your PC" warning the first time (**More info > Run anyway**). The window is
+also available from Python as `twitch-stream-summary-gui`.
+
+Bump `__version__` in `src/twitch_stream_summary/__init__.py` before building a new release;
+the installer then upgrades an existing install.
 
 ## Tests
 

@@ -1,5 +1,9 @@
-﻿# Builds the standalone Windows program people can run without installing Python:
-#   dist\TwitchStreamSummary-<version>-windows.zip   (TwitchStreamSummary.exe + "How to use.md")
+# Builds the Windows program for people who don't have Python:
+#   dist\TwitchStreamSummarySetup-<version>.exe       installer: Start menu/desktop shortcuts,
+#                                                     uninstall from Windows' Installed apps
+#   dist\TwitchStreamSummary-<version>-windows.zip   the same program without installing
+#
+# The installer needs Inno Setup 6 (free): winget install JRSoftware.InnoSetup
 #
 # Run from the project folder with the virtual environment set up (see README):
 #   .\build.ps1
@@ -37,6 +41,19 @@ New-Item -ItemType Directory -Force dist | Out-Null
 $zip = "dist\TwitchStreamSummary-$version-windows.zip"
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
 if (-not (Test-Path $zip)) { throw "Creating $zip failed." }
+
+# Installer
+$iscc = @(
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    & $iscc /Q "/DAppVersion=$version" packaging\installer.iss
+    if ($LASTEXITCODE) { throw "Building the installer failed." }
+} else {
+    Write-Warning "Inno Setup 6 not found, so no installer was built. Install it with: winget install JRSoftware.InnoSetup"
+}
 
 Write-Host ""
 Write-Host "Done:"
