@@ -39,6 +39,10 @@ Name: "{autodesktop}\Twitch Stream Summary"; Filename: "{app}\TwitchStreamSummar
 [Run]
 Filename: "{app}\TwitchStreamSummary.exe"; Description: "Start Twitch Stream Summary now"; Flags: nowait postinstall skipifsilent
 
+[InstallDelete]
+; A Claude API key saved by version 0.1.x, which used Claude for the summary.
+Type: filesandordirs; Name: "{userappdata}\TwitchStreamSummary"
+
 [UninstallDelete]
-; The saved Claude API key. Saved chats in Documents\Twitch Stream Summary are kept.
+; Settings. Saved chats in Documents\Twitch Stream Summary are kept.
 Type: filesandordirs; Name: "{userappdata}\TwitchStreamSummary"

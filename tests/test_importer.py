@@ -78,7 +78,7 @@ def test_unknown_file_is_rejected(tmp_path):
 
 def test_import_saves_under_channel_and_broadcast_time(tmp_path):
     out = tmp_path / "chats"
-    assert cli.main(["--import", str(write(tmp_path, TWITCHDOWNLOADER)), "--out", str(out), "--no-ai"]) == 0
+    assert cli.main(["--import", str(write(tmp_path, TWITCHDOWNLOADER)), "--out", str(out)]) == 0
     (channel_folder,) = out.iterdir()
     assert channel_folder.name == "bigang210"
     (folder,) = channel_folder.iterdir()
@@ -88,19 +88,19 @@ def test_import_saves_under_channel_and_broadcast_time(tmp_path):
     assert "Messages:** 2, 1 used for the summary" in (folder / "summary.md").read_text(encoding="utf-8")
 
     # Importing the same file again replaces that session instead of failing.
-    assert cli.main(["--import", str(write(tmp_path, TWITCHDOWNLOADER)), "--out", str(out), "--no-ai"]) == 0
+    assert cli.main(["--import", str(write(tmp_path, TWITCHDOWNLOADER)), "--out", str(out)]) == 0
     assert len(list(channel_folder.iterdir())) == 1
 
 
 def test_import_without_channel_in_file_asks(tmp_path, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda prompt: "bigang210")
     out = tmp_path / "chats"
-    assert cli.main(["--import", str(write(tmp_path, CHAT_DOWNLOADER)), "--out", str(out), "--no-ai"]) == 0
+    assert cli.main(["--import", str(write(tmp_path, CHAT_DOWNLOADER)), "--out", str(out)]) == 0
     assert (out / "bigang210").is_dir()
 
 
 def test_import_uses_channel_argument(tmp_path):
     out = tmp_path / "chats"
     path = write(tmp_path, CHAT_DOWNLOADER)
-    assert cli.main(["SomeChannel", "--import", str(path), "--out", str(out), "--no-ai"]) == 0
+    assert cli.main(["SomeChannel", "--import", str(path), "--out", str(out)]) == 0
     assert (out / "somechannel").is_dir()

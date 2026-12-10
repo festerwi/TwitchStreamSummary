@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "twitch-stream-summary"
-version = "0.1.1"
+version = "0.2.0"
 description = "Summarize Twitch streams."
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "festerwi" }]
-dependencies = ["anthropic>=2.19"]
+dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

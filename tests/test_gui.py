@@ -5,8 +5,6 @@ import tkinter as tk
 import pytest
 
 from twitch_stream_summary import gui
-from twitch_stream_summary.chat import ChatMessage
-from twitch_stream_summary.cli import write_summary as real_write_summary
 
 from test_cli import msg
 
@@ -23,11 +21,6 @@ def tk_root():
 @pytest.fixture
 def app(tk_root, tmp_path, monkeypatch):
     monkeypatch.setattr(gui, "output_folder", lambda: tmp_path / "chats")
-    monkeypatch.setattr(gui, "settings_path", lambda: tmp_path / "settings.json")
-    # Never call Claude from tests.
-    monkeypatch.setattr(
-        gui, "write_summary", lambda folder, channel, messages, use_ai: real_write_summary(folder, channel, messages, False)
-    )
     window = tk.Toplevel(tk_root)
     window.withdraw()
     a = gui.App(window)
@@ -113,16 +106,3 @@ def test_import_past_broadcast(app, monkeypatch, tmp_path):
     pump(app, lambda: "Summary saved" in app.status_var.get())
     assert "Chat summary: bigang210" in app.text.get("1.0", "end")
     assert (tmp_path / "chats" / "bigang210").is_dir()
-
-
-def test_api_key_saved_and_loaded(app, monkeypatch, tmp_path):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(gui.simpledialog, "askstring", lambda *a, **kw: "  test-key  ")
-    monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a: None)
-    app.set_api_key()
-    assert json.loads((tmp_path / "settings.json").read_text())["anthropic_api_key"] == "test-key"
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
-    gui.load_api_key()
-    import os
-
-    assert os.environ["ANTHROPIC_API_KEY"] == "test-key"

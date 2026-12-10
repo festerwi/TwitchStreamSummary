@@ -15,7 +15,7 @@ from pathlib import Path
 from twitch_stream_summary import __version__
 from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
 from twitch_stream_summary.importer import ImportedChat, load_chat_file
-from twitch_stream_summary.summary import ai_summary, compute_stats, format_stats
+from twitch_stream_summary.summary import compute_stats, format_stats
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,7 +27,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("channel", nargs="?", help="channel to watch (asked for if left out)")
     parser.add_argument("--minutes", type=float, help="stop automatically after this many minutes")
     parser.add_argument("--out", default="chats", help="folder that session folders go in (default: chats)")
-    parser.add_argument("--no-ai", action="store_true", help="skip the Claude summary, statistics only")
     parser.add_argument("--quiet", action="store_true", help="don't print chat messages as they arrive")
     parser.add_argument(
         "--summarize",
@@ -73,24 +72,8 @@ def load_messages(folder: Path) -> list[ChatMessage]:
         return [ChatMessage.from_dict(json.loads(line)) for line in f if line.strip()]
 
 
-def write_summary(folder: Path, channel: str, messages: list[ChatMessage], use_ai: bool) -> Path:
+def write_summary(folder: Path, channel: str, messages: list[ChatMessage]) -> Path:
     text = format_stats(channel, compute_stats(messages, channel=channel))
-    if use_ai and messages:
-        print("Asking Claude to summarize the chat...")
-        try:
-            text += "\n" + ai_summary(channel, messages) + "\n"
-        except Exception as e:  # keep the stats even if the AI step fails
-            if "authentication" in str(e).lower() or type(e).__name__ == "AuthenticationError":
-                print(
-                    "No working Claude API key was found, so the summary has statistics only.\n"
-                    "To get the written summary, set the ANTHROPIC_API_KEY environment variable"
-                    " (see the README).",
-                    file=sys.stderr,
-                )
-                text += "\n_Claude summary unavailable: no working Claude API key._\n"
-            else:
-                print(f"Claude summary failed: {e}", file=sys.stderr)
-                text += f"\n_Claude summary unavailable: {type(e).__name__}._\n"
     path = folder / "summary.md"
     path.write_text(text, encoding="utf-8")
     return path
@@ -181,12 +164,16 @@ def watch(
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # Windows consoles can't show every character (emoji in chat); show ? rather than crash.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     if args.summarize:
         folder = Path(args.summarize)
         messages = load_messages(folder)
         channel = folder.resolve().parent.name
-        path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
+        path = write_summary(folder, channel, messages)
         print(path.read_text(encoding="utf-8"))
         return 0
 
@@ -204,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
         folder = session_folder(Path(args.out), channel)
         messages = watch(channel, folder, args.minutes, args.quiet)
 
-    path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
+    path = write_summary(folder, channel, messages)
     print()
     print(path.read_text(encoding="utf-8"))
     print(f"Saved to {folder.resolve()}")

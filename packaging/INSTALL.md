@@ -1,7 +1,8 @@
 # Twitch Stream Summary
 
 Watches a Twitch channel's chat, saves every message, and when you stop it writes a summary:
-the main ideas chat talked about, notable moments, top chatters, most used words and emotes.
+the main topics chat talked about, the busiest moments, chat votes, top chatters, most used
+words and emotes.
 Chat bots and one-word messages are left out of the summary. No Twitch account is needed.
 
 ## Install
@@ -14,7 +15,7 @@ Windows may show "Windows protected your PC", because the program isn't signed b
 publisher. Click **More info**, then **Run anyway**.
 
 To remove it, use Windows Settings > Apps > Installed apps > Twitch Stream Summary > Uninstall.
-Your saved chats in Documents stay; the saved Claude API key is removed.
+Your saved chats in Documents stay.
 
 If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSummary.exe**.
 
@@ -35,17 +36,15 @@ Sessions are saved in `Documents\Twitch Stream Summary\<channel>\<date and time>
 
 If you close the window while watching, it asks whether to write the summary first.
 
-## The written summary (optional)
+## What the summary shows
 
-The main ideas are written by Claude, Anthropic's AI, which needs your own Anthropic API key.
-Without one you still get the statistics.
+- **Overview** and **Main topics**: what several people in chat talked about, with real quotes.
+- **Busiest moments**: when chat suddenly got much busier, and what it was saying.
+- **Chat votes**: how chat answered yes/no questions.
+- Top chatters, most used words and most used emotes.
 
-1. Create an API key at https://platform.claude.com.
-2. Click **Claude API key...** in the program and paste it. It's saved for your Windows user on
-   this computer.
-
-Claude usage is billed to your Anthropic account: a few cents for a quiet chat, more for a very
-busy stream.
+The program writes the summary itself. It doesn't need an AI service, account or internet
+connection for this, and it costs nothing.
 
 ## Past broadcasts
 

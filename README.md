@@ -16,13 +16,18 @@ main ideas chat talked about.
   own emotes, including channel emotes like `bigang21Xmasraver`. BetterTTV/FrankerFaceZ/7TV
   emotes aren't labeled by Twitch, so only a list of popular ones is recognized. Sessions saved
   before emotes were recorded show no emote list.
-- The written summary of main ideas comes from Claude. Without Claude credentials you still get
-  the statistics (message counts, top chatters, most used words, busiest minute).
+- The summary is written by the program itself, with no AI service, account or cost:
+  - **Overview** and **Main topics**: words and two-word phrases that several different people
+    used, with two real quotes each and when they came up.
+  - **Busiest moments**: minutes when chat was at least twice its usual pace, and what chat was
+    saying then.
+  - **Chat votes**: bursts of yes/no/maybe answers, counted once per person, with the chat
+    question they answered when there was one.
+  - Statistics: message counts, top chatters, most used words and emotes, busiest minute.
 
 ## Requirements
 
-- Python 3.11+
-- For the AI summary: Claude API access. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+- Python 3.11+ (no other packages needed to run it)
 
 ## Setup
 
@@ -46,7 +51,6 @@ Other options:
 ```powershell
 twitch-stream-summary shroud               # skip the prompt
 twitch-stream-summary shroud --minutes 30  # stop by itself after 30 minutes
-twitch-stream-summary shroud --no-ai       # statistics only, no Claude call
 twitch-stream-summary shroud --quiet       # don't print chat while watching
 twitch-stream-summary --summarize chats\shroud\2026-12-10_20-00-00   # redo a summary
 ```
@@ -104,7 +108,7 @@ Each session folder holds:
 |---|---|
 | `chat.txt` | every message, one per line: `[20:01:15] user: message` |
 | `chat.jsonl` | the same messages as JSON, used by `--summarize` |
-| `summary.md` | statistics and the Claude summary of main ideas |
+| `summary.md` | the summary: overview, main topics, busiest moments, votes and statistics |
 
 Messages are written as they arrive, so the chat is kept even if the program is closed abruptly.
 
@@ -121,13 +125,12 @@ This creates in `dist\`:
 
 - `TwitchStreamSummarySetup-<version>.exe`: an installer. It installs for the current user (no
   administrator rights), adds Start menu and desktop shortcuts, and can be uninstalled from
-  Windows' Installed apps. Uninstalling keeps saved chats and removes the saved Claude API key.
+  Windows' Installed apps. Uninstalling keeps saved chats.
 - `TwitchStreamSummary-<version>-windows.zip`: the same program to run without installing.
 
 Python and everything else the program needs are packed into the .exe. It opens a window: type
 a channel, it checks the channel is live, shows chat as it arrives, and shows the summary when
-they click **Stop and summarize**. Sessions are saved in `Documents\Twitch Stream Summary`, and a
-Claude API key can be entered in the window. The guide included for them is
+they click **Stop and summarize**. Sessions are saved in `Documents\Twitch Stream Summary`. The guide included for them is
 [packaging/INSTALL.md](packaging/INSTALL.md). The program isn't signed, so Windows shows a
 "Windows protected your PC" warning the first time (**More info > Run anyway**). The window is
 also available from Python as `twitch-stream-summary-gui`.

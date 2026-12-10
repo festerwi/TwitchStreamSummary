@@ -69,7 +69,7 @@ def test_prompts_for_channel_and_saves_session(tmp_path, monkeypatch, capsys):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "read_chat", fake_read_chat)
-    assert cli.main(["--out", str(tmp_path), "--no-ai"]) == 0
+    assert cli.main(["--out", str(tmp_path)]) == 0
 
     (channel_folder,) = tmp_path.iterdir()
     assert channel_folder.name == "somechannel"
@@ -80,7 +80,7 @@ def test_prompts_for_channel_and_saves_session(tmp_path, monkeypatch, capsys):
     assert "Messages:** 2, 1 used for the summary" in summary
 
     # A saved session can be summarized again later.
-    assert cli.main(["--summarize", str(folder), "--no-ai"]) == 0
+    assert cli.main(["--summarize", str(folder)]) == 0
     assert "Chat summary: somechannel" in capsys.readouterr().out
 
 
@@ -96,7 +96,7 @@ def test_ctrl_c_stops_cleanly_and_writes_summary(tmp_path):
     original = cli.read_chat
     cli.read_chat = fake_read_chat
     try:
-        assert cli.main(["somechannel", "--out", str(tmp_path), "--no-ai"]) == 0
+        assert cli.main(["somechannel", "--out", str(tmp_path)]) == 0
     finally:
         cli.read_chat = original
     (folder,) = (tmp_path / "somechannel").iterdir()

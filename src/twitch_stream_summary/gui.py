@@ -6,7 +6,6 @@ when the user stops.
 
 from __future__ import annotations
 
-import json
 import os
 import queue
 import sys
@@ -23,39 +22,11 @@ from twitch_stream_summary.live import is_live
 
 APP_NAME = "Twitch Stream Summary"
 MAX_CHAT_LINES = 2000  # keep the window responsive on busy channels
-NO_KEY_NOTE = "no working Claude API key"
 
 
 def output_folder() -> Path:
     """Where sessions are saved: Documents\\Twitch Stream Summary."""
     return Path.home() / "Documents" / APP_NAME
-
-
-def settings_path() -> Path:
-    base = Path(os.environ.get("APPDATA") or Path.home())
-    return base / "TwitchStreamSummary" / "settings.json"
-
-
-def load_api_key() -> None:
-    """Use a saved Claude API key if none is set in the environment."""
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return
-    try:
-        key = json.loads(settings_path().read_text(encoding="utf-8")).get("anthropic_api_key")
-    except (OSError, ValueError):
-        return
-    if key:
-        os.environ["ANTHROPIC_API_KEY"] = key
-
-
-def save_api_key(key: str) -> None:
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"anthropic_api_key": key}), encoding="utf-8")
-    if key:
-        os.environ["ANTHROPIC_API_KEY"] = key
-    else:
-        os.environ.pop("ANTHROPIC_API_KEY", None)
 
 
 class App:
@@ -94,7 +65,6 @@ class App:
         bottom.pack(fill="x")
         self.count_var = tk.StringVar(value="")
         ttk.Label(bottom, textvariable=self.count_var).pack(side="left")
-        ttk.Button(bottom, text="Claude API key...", command=self.set_api_key).pack(side="right")
         self.import_button = ttk.Button(bottom, text="Import past broadcast...", command=self.import_file)
         self.import_button.pack(side="right", padx=6)
         ttk.Button(bottom, text="Open saved chats", command=self.open_folder).pack(side="right")
@@ -184,7 +154,7 @@ class App:
                 on_error=lambda e: self.events.put(("error", f"Lost connection to Twitch chat: {e}")),
             )
             self.events.put(("summarizing", len(messages)))
-            path = write_summary(folder, channel, messages, use_ai=True)
+            path = write_summary(folder, channel, messages)
             self.events.put(("summary", path.read_text(encoding="utf-8"), folder))
         except Exception as e:  # show any failure instead of dying silently
             self.events.put(("failed", f"Something went wrong: {e}", folder))
@@ -227,7 +197,7 @@ class App:
         folder = None
         try:
             folder = save_imported(chat, channel, output_folder())
-            path = write_summary(folder, channel, chat.messages, use_ai=True)
+            path = write_summary(folder, channel, chat.messages)
             self.events.put(("summary", path.read_text(encoding="utf-8"), folder))
         except Exception as e:
             self.events.put(("failed", f"Something went wrong: {e}", folder))
@@ -249,8 +219,7 @@ class App:
                     self.status_var.set(data[0] + " Click Stop and summarize to finish.")
                 elif kind == "summarizing":
                     self.status_var.set(
-                        f"Stopped after {data[0]} messages. Writing the summary"
-                        " (the Claude part can take a minute)..."
+                        f"Stopped after {data[0]} messages. Writing the summary..."
                     )
                 elif kind == "summary":
                     self.show_summary(*data)
@@ -270,8 +239,6 @@ class App:
         self.set_text(text)
         self.text.see("1.0")
         note = f"Summary saved in {folder}"
-        if NO_KEY_NOTE in text:
-            note += "  |  For the written summary, add a key with Claude API key..."
         self.status_var.set(note)
         if self.close_when_done:
             self.root.destroy()
@@ -282,22 +249,6 @@ class App:
         folder = output_folder()
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)  # Windows only, like the .exe
-
-    def set_api_key(self) -> None:
-        current = "A key is saved." if os.environ.get("ANTHROPIC_API_KEY") else "No key is set."
-        key = simpledialog.askstring(
-            APP_NAME,
-            "The written summary (main ideas and notable moments) is made by Claude and needs your own\n"
-            "Anthropic API key, from https://platform.claude.com. Usage is billed to your account.\n"
-            f"{current} Paste a new key, or leave empty and click OK to remove it.\n\n"
-            "The key is saved for your Windows user only, on this computer.",
-            parent=self.root,
-            show="*",
-        )
-        if key is None:
-            return
-        save_api_key(key.strip())
-        messagebox.showinfo(APP_NAME, "Key saved." if key.strip() else "Key removed.")
 
     def on_close(self) -> None:
         if self.stop_event and not self.stop_event.is_set():
@@ -321,7 +272,6 @@ def main() -> None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
-    load_api_key()
     root = tk.Tk()
     App(root)
     root.mainloop()
