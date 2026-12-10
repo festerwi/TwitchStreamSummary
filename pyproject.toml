@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "twitch-stream-summary"
+version = "0.1.0"
+description = "Summarize Twitch streams."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "festerwi" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+twitch-stream-summary = "twitch_stream_summary.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/twitch_stream_summary"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
