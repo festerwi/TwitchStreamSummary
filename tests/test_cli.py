@@ -84,28 +84,6 @@ def test_prompts_for_channel_and_saves_session(tmp_path, monkeypatch, capsys):
     assert "Chat summary: somechannel" in capsys.readouterr().out
 
 
-def test_message_sentiment():
-    from twitch_stream_summary.summary import message_sentiment
-
-    assert message_sentiment("that was awesome lol") == 1
-    assert message_sentiment("this is so boring") == -1
-    assert message_sentiment("not good at all") == -1
-    assert message_sentiment("isn't bad honestly") == 1
-    assert message_sentiment("going to get food") == 0
-    assert message_sentiment("love you <3") == 1
-
-
-def test_sentiment_in_summary_with_phases():
-    texts = ["this is great fun"] * 4 + ["what game is this"] * 4 + ["so boring and bad"] * 4
-    msgs = [msg(t, user=f"viewer{i}", sec=i) for i, t in enumerate(texts)]
-    stats = compute_stats(msgs)
-    s = stats["sentiment"]
-    assert s["overall"]["positive"] == 4 and s["overall"]["negative"] == 4
-    assert [p["label"] for p in s["phases"]] == ["Very positive", "Neutral", "Very negative"]
-    out = format_stats("test", stats)
-    assert "## Overall sentiment" in out and "| End | Very negative |" in out
-
-
 def test_ctrl_c_stops_cleanly_and_writes_summary(tmp_path):
     import signal
 

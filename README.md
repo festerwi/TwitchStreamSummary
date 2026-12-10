@@ -16,8 +16,6 @@ main ideas chat talked about.
   own emotes, including channel emotes like `bigang21Xmasraver`. BetterTTV/FrankerFaceZ/7TV
   emotes aren't labeled by Twitch, so only a list of popular ones is recognized. Sessions saved
   before emotes were recorded show no emote list.
-- Each summary includes the overall sentiment of chat, for the whole stream and its start,
-  middle and end.
 - The written summary of main ideas comes from Claude. Without Claude credentials you still get
   the statistics (message counts, top chatters, most used words, busiest minute).
 

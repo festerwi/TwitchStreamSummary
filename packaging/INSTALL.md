@@ -1,7 +1,7 @@
 # Twitch Stream Summary
 
 Watches a Twitch channel's chat, saves every message, and when you stop it writes a summary:
-the main ideas chat talked about, the overall mood, top chatters, most used words and emotes.
+the main ideas chat talked about, notable moments, top chatters, most used words and emotes.
 Chat bots and one-word messages are left out of the summary. No Twitch account is needed.
 
 ## Install
@@ -37,8 +37,8 @@ If you close the window while watching, it asks whether to write the summary fir
 
 ## The written summary (optional)
 
-The main ideas and mood are written by Claude, Anthropic's AI, which needs your own Anthropic
-API key. Without one you still get the statistics and a word-based mood estimate.
+The main ideas are written by Claude, Anthropic's AI, which needs your own Anthropic API key.
+Without one you still get the statistics.
 
 1. Create an API key at https://platform.claude.com.
 2. Click **Claude API key...** in the program and paste it. It's saved for your Windows user on

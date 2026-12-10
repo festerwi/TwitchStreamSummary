@@ -287,7 +287,7 @@ class App:
         current = "A key is saved." if os.environ.get("ANTHROPIC_API_KEY") else "No key is set."
         key = simpledialog.askstring(
             APP_NAME,
-            "The written summary (main ideas and mood) is made by Claude and needs your own\n"
+            "The written summary (main ideas and notable moments) is made by Claude and needs your own\n"
             "Anthropic API key, from https://platform.claude.com. Usage is billed to your account.\n"
             f"{current} Paste a new key, or leave empty and click OK to remove it.\n\n"
             "The key is saved for your Windows user only, on this computer.",
