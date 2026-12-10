@@ -57,7 +57,7 @@ def test_live_channel_watch_stop_and_summary(app, monkeypatch, fake_twitch):
     pump(app, lambda: app.count == 2)
     assert app.channel_var.get() == "somechannel"
     assert "is live: Big stream" in app.status_var.get()
-    assert app.viewers_var.get() == "Viewers: 4,321"
+    assert app.viewers_var.get() == "Viewers on this channel: 4,321"
     assert str(app.stop_button["state"]) == "normal"
     assert "great stream today" in app.text.get("1.0", "end")
 

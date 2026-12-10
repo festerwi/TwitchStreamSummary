@@ -31,6 +31,9 @@ If you got the .zip instead, unzip it anywhere and double-click **TwitchStreamSu
 3. The program checks whether the channel is live. If it isn't, it asks whether to watch the
    chat anyway.
 4. Chat appears in the window as it comes in, and the viewer count updates every minute.
+   It counts the channel you're watching only: when several streamers stream together,
+   twitch.tv shows their combined "Total Viewers", which will be higher. Twitch also updates
+   the count every few minutes, so it can lag a little behind the site.
 5. When you're done, click **Stop and summarize**. The summary appears in the window.
 
 Sessions are saved in `Documents\Twitch Stream Summary\<channel>\<date and time>`. Click

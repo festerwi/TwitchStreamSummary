@@ -337,7 +337,9 @@ class App:
         self.root.after(150, self.poll)
 
     def show_stream(self, info: dict | None) -> None:
-        self.viewers_var.set(f"Viewers: {info['viewers']:,}" if info else "Viewers: offline")
+        # Twitch's API counts this channel only. When channels stream together, twitch.tv shows
+        # their combined "Total Viewers" instead, which the API doesn't provide.
+        self.viewers_var.set(f"Viewers on this channel: {info['viewers']:,}" if info else "Viewers: offline")
 
     def show_summary(self, text: str, folder: Path) -> None:
         self.set_busy(False)

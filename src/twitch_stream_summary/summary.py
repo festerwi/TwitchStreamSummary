@@ -174,8 +174,8 @@ def format_stats(channel: str, stats: dict) -> str:
         if s["title"]:
             stream.append(f"- **Stream:** {s['title']}" + (f" ({s['game']})" if s["game"] else ""))
         stream.append(
-            f"- **Viewers:** peak {s['peak']:,} at {s['peak_time'].astimezone().strftime('%H:%M')},"
-            f" average {s['average']:,}"
+            f"- **Viewers on this channel:** peak {s['peak']:,} at {s['peak_time'].astimezone().strftime('%H:%M')},"
+            f" average {s['average']:,} (channels streaming together are counted separately)"
         )
     if not stats["count"]:
         return "\n".join([f"# Chat summary: {channel}", "", *stream, "", "No chat messages were captured.", ""])
