@@ -11,13 +11,15 @@ from pathlib import Path
 
 from twitch_stream_summary import __version__
 from twitch_stream_summary.chat import ChatMessage, normalize_channel, read_chat
+from twitch_stream_summary.importer import load_chat_file
 from twitch_stream_summary.summary import ai_summary, compute_stats, format_stats
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="twitch-stream-summary",
-        description="Watch a Twitch channel's chat, save it, and summarize it when you stop.",
+        description="Watch a Twitch channel's chat, save it, and summarize it when you stop. "
+        "For past broadcasts, import chat downloaded with TwitchDownloader or chat-downloader.",
     )
     parser.add_argument("channel", nargs="?", help="channel to watch (asked for if left out)")
     parser.add_argument("--minutes", type=float, help="stop automatically after this many minutes")
@@ -28,6 +30,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--summarize",
         metavar="FOLDER",
         help="re-summarize a saved session folder instead of watching chat",
+    )
+    parser.add_argument(
+        "--import",
+        dest="import_file",
+        metavar="FILE",
+        help="summarize a past broadcast's chat from a TwitchDownloader or chat-downloader JSON file",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -44,10 +52,12 @@ def ask_channel() -> str:
         print("Please enter a channel name (for example: shroud).")
 
 
-def session_folder(out: Path, channel: str, now: datetime | None = None) -> Path:
+def session_folder(
+    out: Path, channel: str, now: datetime | None = None, exist_ok: bool = False
+) -> Path:
     stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
-    folder = out / f"{channel}_{stamp}"
-    folder.mkdir(parents=True, exist_ok=False)
+    folder = out / channel / stamp
+    folder.mkdir(parents=True, exist_ok=exist_ok)
     return folder
 
 
@@ -71,6 +81,24 @@ def write_summary(folder: Path, channel: str, messages: list[ChatMessage], use_a
     path = folder / "summary.md"
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def import_chat(path: Path, channel_arg: str | None, out: Path) -> tuple[str, Path, list[ChatMessage]]:
+    chat = load_chat_file(path)
+    channel = normalize_channel(channel_arg or chat.channel or "") or ask_channel()
+    if not channel:
+        raise ValueError("No channel given.")
+    # Name the folder after when the broadcast started, in local time.
+    started = chat.started.astimezone() if chat.started else None
+    folder = session_folder(out, channel, started, exist_ok=True)
+    with (folder / "chat.jsonl").open("w", encoding="utf-8") as jsonl, \
+         (folder / "chat.txt").open("w", encoding="utf-8") as txt:
+        for msg in chat.messages:
+            jsonl.write(json.dumps(msg.to_dict(), ensure_ascii=False) + "\n")
+            txt.write(msg.line() + "\n")
+    title = f' "{chat.title}"' if chat.title else ""
+    print(f"Imported {len(chat.messages)} messages from #{channel}{title} into {folder}")
+    return channel, folder, chat.messages
 
 
 def watch(channel: str, folder: Path, minutes: float | None, quiet: bool) -> list[ChatMessage]:
@@ -106,18 +134,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.summarize:
         folder = Path(args.summarize)
         messages = load_messages(folder)
-        channel = folder.name.rsplit("_", 2)[0]
+        channel = folder.resolve().parent.name
         path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
         print(path.read_text(encoding="utf-8"))
         return 0
 
-    channel = normalize_channel(args.channel) if args.channel else ask_channel()
-    if not channel:
-        print("No channel given.", file=sys.stderr)
-        return 1
+    if args.import_file:
+        try:
+            channel, folder, messages = import_chat(Path(args.import_file), args.channel, Path(args.out))
+        except (OSError, ValueError) as e:
+            print(f"Couldn't import {args.import_file}: {e}", file=sys.stderr)
+            return 1
+    else:
+        channel = normalize_channel(args.channel) if args.channel else ask_channel()
+        if not channel:
+            print("No channel given.", file=sys.stderr)
+            return 1
+        folder = session_folder(Path(args.out), channel)
+        messages = watch(channel, folder, args.minutes, args.quiet)
 
-    folder = session_folder(Path(args.out), channel)
-    messages = watch(channel, folder, args.minutes, args.quiet)
     path = write_summary(folder, channel, messages, use_ai=not args.no_ai)
     print()
     print(path.read_text(encoding="utf-8"))

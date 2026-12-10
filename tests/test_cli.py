@@ -54,7 +54,7 @@ def test_stats_use_filtered_words():
 
 def test_session_folder_is_timestamped(tmp_path):
     folder = cli.session_folder(tmp_path, "shroud", datetime(2026, 12, 10, 21, 5, 9))
-    assert folder.name == "shroud_2026-12-10_21-05-09"
+    assert folder == tmp_path / "shroud" / "2026-12-10_21-05-09"
     assert folder.is_dir()
 
 
@@ -71,8 +71,9 @@ def test_prompts_for_channel_and_saves_session(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "read_chat", fake_read_chat)
     assert cli.main(["--out", str(tmp_path), "--no-ai"]) == 0
 
-    (folder,) = tmp_path.iterdir()
-    assert folder.name.startswith("somechannel_")
+    (channel_folder,) = tmp_path.iterdir()
+    assert channel_folder.name == "somechannel"
+    (folder,) = channel_folder.iterdir()
     assert len((folder / "chat.jsonl").read_text(encoding="utf-8").splitlines()) == 2
     assert "hello everyone" in (folder / "chat.txt").read_text(encoding="utf-8")
     summary = (folder / "summary.md").read_text(encoding="utf-8")

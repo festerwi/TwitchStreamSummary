@@ -5,6 +5,7 @@ main ideas chat talked about.
 
 - Reads chat anonymously: no Twitch account or Twitch API key needed.
 - Each session is saved in its own timestamped folder.
+- Past broadcasts: import chat downloaded with TwitchDownloader or chat-downloader.
 - The summary skips one-word messages (emotes, "lol", "W"…) except **yes**, **no** and **maybe**.
 - The written summary of main ideas comes from Claude. Without Claude credentials you still get
   the statistics (message counts, top chatters, most used words, busiest minute).
@@ -38,12 +39,57 @@ twitch-stream-summary shroud               # skip the prompt
 twitch-stream-summary shroud --minutes 30  # stop by itself after 30 minutes
 twitch-stream-summary shroud --no-ai       # statistics only, no Claude call
 twitch-stream-summary shroud --quiet       # don't print chat while watching
-twitch-stream-summary --summarize chats\shroud_2026-12-10_20-00-00   # redo a summary
+twitch-stream-summary --summarize chats\shroud\2026-12-10_20-00-00   # redo a summary
 ```
+
+## Past broadcasts
+
+Twitch's official API can't fetch chat from past broadcasts, so this program doesn't download
+it. Instead, download the chat with one of these free tools, then import the file:
+
+- [TwitchDownloader](https://github.com/lay295/TwitchDownloader) (Windows app or command line):
+
+  ```powershell
+  TwitchDownloaderCLI chatdownload --id 123456789 -o chat.json
+  ```
+
+- [chat-downloader](https://github.com/xenova/chat-downloader) (Python):
+
+  ```powershell
+  pip install chat-downloader
+  chat_downloader https://www.twitch.tv/videos/123456789 --output chat.json
+  ```
+
+The number is the ID in the broadcast's link, `https://www.twitch.tv/videos/123456789`. These
+tools use Twitch's unofficial chat replay interface, so they can stop working if Twitch changes
+it. They only work while the broadcast is still saved on Twitch, usually 7 days, or about 60 for
+partners.
+
+Then import it:
+
+```powershell
+twitch-stream-summary --import chat.json
+```
+
+The session is saved in `chats\<channel>\<date-time the broadcast started>\`, the same way as
+live sessions. TwitchDownloader files include the channel name. For chat-downloader files, give
+the channel (`twitch-stream-summary bigang210 --import chat.json`) or the program asks for it.
+Importing the same broadcast again replaces its earlier session.
 
 ## Output
 
-Each session goes in `chats\<channel>_<YYYY-MM-DD_HH-MM-SS>\`:
+Each channel gets its own folder, and each session a timestamped folder inside it:
+
+```
+chats\
+  shroud\
+    2026-12-10_20-00-00\
+    2026-12-11_19-30-12\
+  xqc\
+    2026-12-10_11-04-09\
+```
+
+Each session folder holds:
 
 | File | Contents |
 |---|---|
